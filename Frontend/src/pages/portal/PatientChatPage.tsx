@@ -36,9 +36,42 @@ const PatientChatPage: React.FC<Props> = ({ currentUser }) => {
   }, [messages, isThinking]);
 
   // Xử lý gửi tin
-  const handleSend = (textToSend: string = input) => {
+  // const handleSend = (textToSend: string = input) => {
+  //   if (!textToSend.trim()) return;
+
+  //   const userMsg: Message = {
+  //     id: Date.now(),
+  //     sender: 'user',
+  //     text: textToSend,
+  //     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  //   };
+
+  //   setMessages(prev => [...prev, userMsg]);
+  //   setInput('');
+  //   setIsThinking(true);
+
+  //   // Giả lập API call
+  //   setTimeout(() => {
+  //     let botText = "Cảm ơn câu hỏi của bạn. Chúng tôi sẽ phản hồi sớm.";
+  //     const lowerText = textToSend.toLowerCase();
+      
+  //     if(lowerText.includes("lịch")) botText = "Bạn có thể xem lịch khám tại menu 'Đặt lịch hẹn'.";
+  //     else if (lowerText.includes("đau")) botText = "Bạn nên nghỉ ngơi và theo dõi thêm. Nếu đau kéo dài, hãy đặt lịch khám ngay.";
+
+  //     const botMsg: Message = {
+  //       id: Date.now() + 1,
+  //       sender: 'bot',
+  //       text: botText,
+  //       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  //     };
+  //     setMessages(prev => [...prev, botMsg]);
+  //     setIsThinking(false);
+  //   }, 1500);
+  // };
+  const handleSend = async (textToSend: string = input) => { // Thêm async
     if (!textToSend.trim()) return;
 
+    // 1. Hiển thị tin nhắn người dùng ngay lập tức (Optimistic UI)
     const userMsg: Message = {
       id: Date.now(),
       sender: 'user',
@@ -48,25 +81,48 @@ const PatientChatPage: React.FC<Props> = ({ currentUser }) => {
 
     setMessages(prev => [...prev, userMsg]);
     setInput('');
-    setIsThinking(true);
+    setIsThinking(true); // Bật trạng thái đang soạn tin
 
-    // Giả lập API call
-    setTimeout(() => {
-      let botText = "Cảm ơn câu hỏi của bạn. Chúng tôi sẽ phản hồi sớm.";
-      const lowerText = textToSend.toLowerCase();
-      
-      if(lowerText.includes("lịch")) botText = "Bạn có thể xem lịch khám tại menu 'Đặt lịch hẹn'.";
-      else if (lowerText.includes("đau")) botText = "Bạn nên nghỉ ngơi và theo dõi thêm. Nếu đau kéo dài, hãy đặt lịch khám ngay.";
+    try {
+      // 2. Gọi API Python
+      const response = await fetch('https://off-graciously-melodee.ngrok-free.dev/docs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ user_input: textToSend }),
+      });
 
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
+
+      const data = await response.json();
+
+      // 3. Hiển thị phản hồi từ API
       const botMsg: Message = {
         id: Date.now() + 1,
         sender: 'bot',
-        text: botText,
+        text: data.response || "Xin lỗi, tôi gặp sự cố khi xử lý câu trả lời.", // Lấy field 'response' từ JSON trả về
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
+      
       setMessages(prev => [...prev, botMsg]);
-      setIsThinking(false);
-    }, 1500);
+
+    } catch (error) {
+      console.error("Lỗi khi gọi chatbot:", error);
+      
+      // Xử lý khi lỗi (Server tắt hoặc lỗi mạng)
+      const errorMsg: Message = {
+        id: Date.now() + 1,
+        sender: 'bot',
+        text: "Hiện tại máy chủ đang bận hoặc không phản hồi. Vui lòng thử lại sau.",
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setMessages(prev => [...prev, errorMsg]);
+    } finally {
+      setIsThinking(false); // Tắt trạng thái đang soạn tin dù thành công hay thất bại
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

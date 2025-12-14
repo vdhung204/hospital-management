@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -116,11 +117,17 @@ public class AppointmentServiceImpl implements AppointmentService {
             throw new RuntimeException("Chỉ có thể tiếp đón lịch hẹn đang chờ (SCHEDULED)");
         }
 
+        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
+        LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
+        Integer maxQ = encounterRepository.findMaxQueueNumber(appt.getDepartment().getId(), startOfDay, endOfDay);
+        int nextQueue = (maxQ == null) ? 1 : maxQ + 1;
+
         // 1. Tạo Encounter (Ca khám) từ thông tin Lịch hẹn
         Encounter enc = new Encounter();
         enc.setPatient(appt.getPatient());
         enc.setDepartment(appt.getDepartment());
-        enc.setDoctorId(appt.getDoctor().getId()); // Nếu lúc đặt lịch đã chọn bác sĩ
+        enc.setDoctorId(appt.getDoctor().getId());
+        enc.setQueueNumber(nextQueue);// Nếu lúc đặt lịch đã chọn bác sĩ
         enc.setVisitDate(LocalDateTime.now()); // Thời gian thực tế đến
         enc.setStatus("WAITING"); // Đưa vào hàng chờ của bác sĩ
         enc.setEncounterType("OPD"); // Mặc định Ngoại trú
