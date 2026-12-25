@@ -1,16 +1,16 @@
 import { useState, useEffect } from 'react';
-import { 
-  Outlet, 
-  Link, 
-  useLocation, 
+import {
+  Outlet,
+  Link,
+  useLocation,
   useNavigate
 } from 'react-router-dom';
 import {
   Activity,
-  LogOut, 
-  Search, 
-  Bell, 
-  Menu, 
+  LogOut,
+  Search,
+  Bell,
+  Menu,
   ChevronRight,
   ShieldCheck,
   UserCircle
@@ -35,7 +35,7 @@ const Logo = () => (
   </div>
 );
 
-const UserDropdown = ({ user, onLogout }: { user: any, onLogout: () => void }) => {
+const UserDropdown = ({ user }: { user: UserInfo }) => {
   return (
     <div className="flex items-center gap-3 pl-4 border-l border-slate-200">
       <div className="text-right hidden md:block">
@@ -54,25 +54,25 @@ const UserDropdown = ({ user, onLogout }: { user: any, onLogout: () => void }) =
   );
 };
 
-const SidebarItem = ({ 
-  item, 
-  isOpen, 
-  isActive, 
-  isChildActive, 
-  onToggle 
-}: { 
-  item: MenuItem, 
-  isOpen: boolean, 
-  isActive: boolean, 
-  isChildActive: boolean, 
-  onToggle: () => void 
+const SidebarItem = ({
+  item,
+  isOpen,
+  isActive,
+  isChildActive,
+  onToggle
+}: {
+  item: MenuItem,
+  isOpen: boolean,
+  isActive: boolean,
+  isChildActive: boolean,
+  onToggle: () => void
 }) => {
   const Icon = item.icon;
   const hasChildren = item.children && item.children.length > 0;
 
   // Base classes
   const baseButtonClass = `w-full flex items-center justify-between px-3 py-2.5 rounded-lg mb-1 transition-all duration-200 group relative`;
-  
+
   // Active styling logic
   let activeClass = "text-slate-600 hover:bg-slate-100 hover:text-slate-900";
   if (isActive) {
@@ -89,9 +89,9 @@ const SidebarItem = ({
             <Icon size={20} className={isActive ? 'text-white' : (isChildActive ? 'text-teal-600' : 'text-slate-400 group-hover:text-slate-600')} />
             <span className="text-sm">{item.title}</span>
           </div>
-          <ChevronRight 
-            size={16} 
-            className={`transition-transform duration-200 ${isOpen ? 'rotate-90' : ''} ${isActive ? 'text-white/80' : 'text-slate-400'}`} 
+          <ChevronRight
+            size={16}
+            className={`transition-transform duration-200 ${isOpen ? 'rotate-90' : ''} ${isActive ? 'text-white/80' : 'text-slate-400'}`}
           />
         </button>
       ) : (
@@ -124,8 +124,8 @@ const SidebarSubItem = ({ item }: { item: MenuItem }) => {
     <Link
       to={item.path!}
       className={`block px-3 py-2 rounded-md text-sm transition-all ${
-        isActive 
-          ? 'text-teal-700 font-medium bg-teal-50/50 translate-x-1' 
+        isActive
+          ? 'text-teal-700 font-medium bg-teal-50/50 translate-x-1'
           : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
       }`}
     >
@@ -158,9 +158,9 @@ const MainLayout = () => {
   };
 
   const handleLogout = () => {
-    // Logic logout thực tế
-    console.log("Logged out");
-    navigate('/login');
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('user');
+    navigate('/login', { replace: true });
   };
 
   if (!user) return null;
@@ -174,7 +174,7 @@ const MainLayout = () => {
       return true;
     });
   };
-  
+
   const filteredMenu = filterItems(MENU_ITEMS);
 
   // Group menu items logic
@@ -187,7 +187,7 @@ const MainLayout = () => {
 
   return (
     <div className="flex h-screen bg-slate-50 font-sans text-slate-800 overflow-hidden">
-      
+
       {/* --- SIDEBAR (DESKTOP) --- */}
       <aside className={`
         fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-slate-200 transform transition-transform duration-300 ease-in-out
@@ -208,9 +208,9 @@ const MainLayout = () => {
                 {items.map((item) => {
                   const isActive = location.pathname === item.path;
                   const isChildActive = item.children?.some(child => location.pathname.startsWith(child.path!)) || false;
-                  
+
                   return (
-                    <SidebarItem 
+                    <SidebarItem
                       key={item.title}
                       item={item}
                       isActive={isActive}
@@ -227,7 +227,7 @@ const MainLayout = () => {
 
         {/* Sidebar Footer */}
         <div className="p-4 border-t border-slate-100">
-          <button 
+          <button
             onClick={handleLogout}
             className="flex items-center gap-3 px-3 py-2.5 w-full rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 transition-colors group"
           >
@@ -239,7 +239,7 @@ const MainLayout = () => {
 
       {/* Overlay for mobile */}
       {isMobileMenuOpen && (
-        <div 
+        <div
           className="fixed inset-0 bg-slate-900/20 backdrop-blur-sm z-20 md:hidden"
           onClick={() => setIsMobileMenuOpen(false)}
         />
@@ -247,17 +247,17 @@ const MainLayout = () => {
 
       {/* --- MAIN AREA --- */}
       <div className="flex-1 flex flex-col min-w-0">
-        
+
         {/* Header */}
         <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-8 z-10 sticky top-0">
           <div className="flex items-center gap-4">
-            <button 
+            <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               className="md:hidden p-2 -ml-2 text-slate-500 hover:bg-slate-100 rounded-lg"
             >
               <Menu size={24} />
             </button>
-            
+
             {/* Breadcrumb / Title Context */}
             <div className="hidden md:block">
               <h1 className="text-lg font-bold text-slate-800">
@@ -273,9 +273,9 @@ const MainLayout = () => {
             {/* Search Bar */}
             <div className="relative hidden lg:block group">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 group-focus-within:text-teal-500 transition-colors" />
-              <input 
-                type="text" 
-                placeholder="Tìm hồ sơ bệnh nhân (F3)..." 
+              <input
+                type="text"
+                placeholder="Tìm hồ sơ bệnh nhân (F3)..."
                 className="pl-10 pr-4 py-2 w-64 lg:w-80 rounded-full bg-slate-100 border-transparent text-sm focus:bg-white focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-all outline-none placeholder:text-slate-400"
               />
               <div className="absolute right-3 top-1/2 -translate-y-1/2 hidden group-focus-within:block">
@@ -290,7 +290,7 @@ const MainLayout = () => {
             </button>
 
             {/* Profile */}
-            <UserDropdown user={user} onLogout={handleLogout} />
+            <UserDropdown user={user} />
           </div>
         </header>
 
@@ -298,7 +298,7 @@ const MainLayout = () => {
         <main className="flex-1 overflow-auto bg-slate-50/50 p-4 md:p-6 lg:p-8 relative">
            {/* Decorative Background Pattern (Optional) */}
            <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-teal-50/50 to-transparent pointer-events-none -z-10" />
-           
+
            <div className="max-w-7xl mx-auto animate-in fade-in duration-500">
              <Outlet />
            </div>

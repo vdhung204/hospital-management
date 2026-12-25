@@ -8,13 +8,13 @@ export interface Department {
 }
 
 // 2. Bác sĩ (Staff)
-export interface Doctor {
-    id: number;
-    fullName: string;
-    staffCode: string;
-    staffType: string;
-    departmentId: number;
-}
+// export interface Doctor {
+//     id: number;
+//     fullName: string;
+//     staffCode: string;
+//     staffType: string;
+//     departmentId: number;
+// }
 
 // 3. Lịch hẹn (để check trùng)
 export interface MyAppointment {

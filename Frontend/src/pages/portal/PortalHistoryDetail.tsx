@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Calendar, User, MapPin, Activity, FileText, FlaskConical, Pill, DollarSign } from 'lucide-react';
+import { ChevronLeft, Calendar, MapPin, Activity, FileText, FlaskConical, Pill, DollarSign } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { encounterService } from '@/services/encounterService';
 
@@ -30,7 +30,7 @@ const PortalHistoryDetail = () => {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in pb-10">
-      
+
       {/* Header & Navigation */}
       <div className="flex items-center gap-4">
           <button onClick={() => navigate(-1)} className="p-2 bg-white rounded-full shadow-sm hover:bg-slate-50 transition">
@@ -61,7 +61,7 @@ const PortalHistoryDetail = () => {
                       </div>
                   </div>
               </div>
-              
+
               {/* Sinh hiệu */}
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
                   <h4 className="font-bold text-slate-700 mb-3 flex items-center gap-2"><Activity size={16}/> Chỉ số sinh tồn</h4>
@@ -80,7 +80,7 @@ const PortalHistoryDetail = () => {
           <h3 className="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2">
               <FileText className="text-orange-500"/> Chẩn đoán & Ghi chú
           </h3>
-          
+
           <div className="space-y-4">
               {/* Danh sách bệnh */}
               {data.diagnoses?.length > 0 ? (
@@ -150,7 +150,7 @@ const PortalHistoryDetail = () => {
               <h3 className="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2">
                   <FlaskConical className="text-purple-600"/> Kết quả Xét nghiệm & CĐHA
               </h3>
-              
+
               <div className="space-y-4">
                   {data.orders.map((order: any) => (
                       <div key={order.id}>
@@ -162,7 +162,7 @@ const PortalHistoryDetail = () => {
                                           {item.status}
                                       </span>
                                   </div>
-                                  
+
                                   <div className="p-3">
                                       {/* Lab Results */}
                                       {item.labResults?.length > 0 && (

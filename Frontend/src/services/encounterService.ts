@@ -1,6 +1,7 @@
 
 import axiosClient from '../api/axiosClient';
-import type { Department, EncounterCreateRequest, EncounterDetail, EncounterResponse, EncounterVitalsUpdate, Staff } from '@/types/Encounter';
+import type { Department, EncounterCreateRequest, EncounterDetail, EncounterResponse, EncounterVitalsUpdate } from '@/types/Encounter';
+import type { Doctor } from '@/types/Doctor';
 
 export const encounterService = {
   create: async (data: EncounterCreateRequest) => {
@@ -14,12 +15,12 @@ export const encounterService = {
 
   getDoctors: async (departmentId? :number) => {
     const params = departmentId ? {departmentId}: {};
-    const response = await axiosClient.get<Staff[]>('/staffs/doctors',{params});
+    const response = await axiosClient.get<Doctor[]>('/staffs/doctors',{params});
     return response.data;
   },
 
-  getDoctorQueue: async (doctorId: number) => {
-    const response = await axiosClient.get<EncounterResponse[]>(`/encounters/doctor-queue/${doctorId}`);
+  getDoctorQueue: async () => {
+    const response = await axiosClient.get<EncounterResponse[]>(`/encounters/doctor-queue`);
     return response.data;
   },
   getDetail: async (id: number) => {
@@ -31,7 +32,7 @@ export const encounterService = {
         params: { status }
     });
   },
- addNote: async (encounterId: number, data: { noteType: string, content: string, createdBy: number }) => {
+ addNote: async (encounterId: number, data: { noteType: string, content: string }) => {
     const response = await axiosClient.post(`/encounters/${encounterId}/notes`, data);
     return response.data;
   },

@@ -11,9 +11,6 @@ const PharmacyPage = () => {
   const [loading, setLoading] = useState(false);
   const [allocations, setAllocations] = useState<Record<number, AllocationResult>>({});
   const [showHistoryModal, setShowHistoryModal] = useState(false);  
-  // Lấy User (Dược sĩ)
-  const userStr = localStorage.getItem('user');
-  const user = userStr ? JSON.parse(userStr) : null;
 
   useEffect(() => {
     loadQueue();
@@ -78,7 +75,6 @@ const PharmacyPage = () => {
     try {
         await pharmacyService.createDispense({
             prescriptionId: selectedPrescription.id,
-            pharmacistId: user?.staffId || user?.userId,
             items: dispenseItems
         });
         toast.success('Xuất thuốc thành công!');

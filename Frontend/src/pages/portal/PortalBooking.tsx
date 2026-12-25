@@ -5,7 +5,9 @@ import { User, CheckCircle, ChevronRight, ChevronLeft, AlertCircle } from 'lucid
 import { toast } from 'react-toastify';
 import { staffService } from '@/services/staffService';
 import { appointmentService } from '@/services/appointmentService';
-import type { Department, Doctor, MyAppointment } from '@/types/Portal';
+import type { Department, MyAppointment } from '@/types/Portal';
+import type { Doctor } from '@/types/Doctor';
+import { encounterService } from '@/services/encounterService';
 
 const PortalBooking = () => {
   const navigate = useNavigate();
@@ -48,11 +50,8 @@ const PortalBooking = () => {
       if (selectedDept) {
           const loadDocs = async () => {
               try {
-                const res = await staffService.getAll();
-                  // Type assertion cho res và filter
-                  const allStaff = res as Doctor[];
-                  const filtered = allStaff.filter(s => s.staffType === 'DOCTOR' && s.departmentId === selectedDept.id);
-                  setDoctors(filtered);
+                const doctors = await encounterService.getDoctors(selectedDept.id);
+                setDoctors(doctors)
                   
                   setSelectedDoctor(null);
               } catch (e) { console.error(e); }
@@ -101,8 +100,7 @@ const PortalBooking = () => {
       if (doctors.length > 0) {
           const defaultDoc: Doctor = {
               ...doctors[0], 
-              fullName: 'Bác sĩ trực (Mặc định)',
-              staffCode: 'DEFAULT' 
+              fullName: 'Bác sĩ trực (Mặc định)'
           };
           setSelectedDoctor(defaultDoc);
       }
@@ -218,7 +216,7 @@ const PortalBooking = () => {
                                           </div>
                                           <div>
                                               <p className="font-bold text-sm text-slate-700">{doc.fullName}</p>
-                                              <p className="text-xs text-slate-500">{doc.staffCode}</p>
+                                              <p className="text-xs text-slate-500">{doc.departmentName}</p>
                                           </div>
                                       </div>
                                   ))}

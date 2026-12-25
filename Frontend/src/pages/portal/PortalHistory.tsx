@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, User, MapPin, ChevronRight, FileText, Search } from 'lucide-react';
+import { User, MapPin, ChevronRight, FileText, Search } from 'lucide-react';
 import { encounterService } from '@/services/encounterService';
 
 const PortalHistory = () => {

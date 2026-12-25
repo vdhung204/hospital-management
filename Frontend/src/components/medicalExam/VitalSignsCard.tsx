@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Activity, Edit2, Save, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { encounterService } from '@/services/encounterService'; // Đảm bảo import đúng

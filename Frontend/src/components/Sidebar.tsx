@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, LogOut, Stethoscope } from 'lucide-react';
 import { MENU_ITEMS, type MenuItem } from '@/config/menuConfig'; // Import file cấu hình vừa tạo
@@ -26,12 +26,12 @@ const Sidebar = () => {
   const renderSingleItem = (item: MenuItem) => {
     const isActive = location.pathname === item.path;
     return (
-      <Link 
+      <Link
         key={item.title}
-        to={item.path!} 
+        to={item.path!}
         className={`flex items-center gap-3 px-4 py-3 rounded-lg font-medium transition-colors mb-1 ${
-            isActive 
-            ? 'bg-blue-50 text-blue-600' 
+            isActive
+            ? 'bg-blue-50 text-blue-600'
             : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
         }`}
       >
@@ -49,7 +49,7 @@ const Sidebar = () => {
 
     return (
         <div key={item.title} className="mb-1">
-            <button 
+            <button
                 onClick={() => toggleSubmenu(item.title)}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-lg font-medium transition-colors ${
                     isChildActive ? 'text-blue-700 bg-blue-50/50' : 'text-gray-600 hover:bg-gray-50'
@@ -66,12 +66,12 @@ const Sidebar = () => {
             {isOpen && (
                 <div className="pl-4 mt-1 space-y-1 border-l-2 border-gray-100 ml-6">
                     {item.children?.map(child => (
-                        <Link 
+                        <Link
                             key={child.title}
                             to={child.path!}
                             className={`block px-4 py-2 rounded-lg text-sm transition-colors ${
-                                location.pathname === child.path 
-                                ? 'text-blue-600 font-bold bg-blue-50' 
+                                location.pathname === child.path
+                                ? 'text-blue-600 font-bold bg-blue-50'
                                 : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
                             }`}
                         >
@@ -89,11 +89,11 @@ const Sidebar = () => {
       {/* 1. Logo */}
       <div className="h-16 flex items-center justify-center border-b px-6">
         <h1 className="text-xl font-bold text-blue-600 flex items-center gap-2">
-            <Stethoscope size={24} className="text-blue-600"/> 
+            <Stethoscope size={24} className="text-blue-600"/>
             <span>Hospital<span className="text-gray-800">MIS</span></span>
         </h1>
       </div>
-      
+
       {/* 2. Menu List */}
       <nav className="flex-1 overflow-y-auto p-4 space-y-1 scrollbar-hide">
         {MENU_ITEMS.map((item) => {
@@ -101,8 +101,8 @@ const Sidebar = () => {
             if (!hasPermission(item)) return null;
 
             // Nếu có children -> Render Dropdown, ngược lại Render Single
-            return item.children 
-                ? renderDropdownItem(item) 
+            return item.children
+                ? renderDropdownItem(item)
                 : renderSingleItem(item);
         })}
       </nav>
@@ -118,11 +118,11 @@ const Sidebar = () => {
                 <p className="text-xs text-gray-500 font-medium bg-gray-200 px-1.5 py-0.5 rounded w-fit mt-0.5">{userRole}</p>
             </div>
         </div>
-        <button 
+        <button
             onClick={() => {
-                localStorage.removeItem('token');
+                localStorage.removeItem('accessToken');
                 localStorage.removeItem('user');
-                window.location.href = '/login';
+                window.location.replace('/login');
             }}
             className="w-full flex items-center justify-center gap-2 text-sm text-red-600 hover:bg-red-50 py-2 rounded-lg transition-colors font-medium"
         >

@@ -43,7 +43,6 @@ export interface PrescriptionItemResponse {
 export interface PrescriptionResponse {
   id: number;
   encounterId: number;
-  prescriberId?: number;
   prescriberName?: string;
   createdAt: string;
   status: string; 

@@ -11,22 +11,18 @@ const DoctorQueuePage = () => {
   const [loading, setLoading] = useState(false);
   const userStr = localStorage.getItem('user');
   const user = userStr ? JSON.parse(userStr) : null;
-  const currentDoctorId = user?.staffId;
 
   useEffect(() => {
-    if(currentDoctorId){
       fetchQueue();
-    }
     // Auto refresh mỗi 30s để cập nhật danh sách mới
     const interval = setInterval(fetchQueue, 30000);
     return () => clearInterval(interval);
   }, []);
 
   const fetchQueue = async () => {
-    if (!currentDoctorId) return;
     setLoading(true);
     try {
-      const data = await encounterService.getDoctorQueue(currentDoctorId);
+      const data = await encounterService.getDoctorQueue();
       setQueue(data);
     } catch (error) {
       console.error(error);

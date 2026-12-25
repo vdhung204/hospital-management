@@ -47,12 +47,6 @@ export interface PatientOption {
     patientCode: string;
 }
 
-export interface DoctorOption {
-    id: number;
-    fullName: string;
-    staffType: string; // 'DOCTOR'
-}
-
 export interface DepartmentOption {
     id: number;
     name: string;

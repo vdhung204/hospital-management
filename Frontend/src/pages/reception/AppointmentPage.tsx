@@ -7,15 +7,15 @@ import { toast } from 'react-toastify';
 import { appointmentService } from '@/services/appointmentService';
 import { patientService } from '@/services/patientService';
 import { staffService } from '@/services/staffService';
-
+import type { Doctor } from '@/types/Doctor';
 import type { 
     Appointment, 
     PatientOption, 
-    DoctorOption, 
     DepartmentOption,
     CreateAppointmentRequest,
     AppointmentStatus
 } from '@/types/Appointment';
+import { encounterService } from '@/services/encounterService';
 
 // Interface cho Form Đặt lịch
 interface AppointmentFormState {
@@ -41,7 +41,7 @@ const AppointmentPage = () => {
   });
 
   // --- MASTER DATA---
-  const [doctors, setDoctors] = useState<DoctorOption[]>([]);
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [patients, setPatients] = useState<PatientOption[]>([]);
 
@@ -59,13 +59,13 @@ const AppointmentPage = () => {
   useEffect(() => {
       const initMasterData = async () => {
           try {
-              const [deptRes, staffRes, patRes] = await Promise.all([
+              const [deptRes, doctorRes, patRes] = await Promise.all([
                   staffService.getDepartments(),
-                  staffService.getAll(),
+                  encounterService.getDoctors(),
                   patientService.getAll()
               ]);
               setDepartments(deptRes as DepartmentOption[]);
-              setDoctors((staffRes as DoctorOption[]).filter(s => s.staffType === 'DOCTOR') as DoctorOption[]);
+              setDoctors(doctorRes);
               setPatients(patRes as PatientOption[]);
           } catch (e) { console.error("Lỗi load danh mục");console.log(e); }
       };

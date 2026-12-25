@@ -3,7 +3,6 @@ import type { PrescriptionResponse } from '@/types/MedicalExam';
 
 export interface DispenseCreateRequest {
   prescriptionId: number;
-  pharmacistId?: number;
   items: {
     drugBatchId: number;
     quantity: number;

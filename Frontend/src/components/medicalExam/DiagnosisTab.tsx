@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { 
-    Clock, User, FileText, ChevronDown, 
-    Activity, Stethoscope, ClipboardList, 
+import {
+    Clock, User, FileText, ChevronDown,
+    Activity, Stethoscope, ClipboardList,
     Plus, X, Save, AlertCircle
 } from 'lucide-react';
 import { NOTE_TYPES, type ClinicalNote, type NoteType } from '@/types/Encounter';
@@ -32,24 +32,24 @@ const SoapForm = ({ onChange }: SoapProps) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-blue-50/50 p-3 rounded-lg border border-blue-100">
                     <label className="text-xs font-bold text-blue-600 uppercase mb-2 flex items-center gap-1"><User size={12}/> S (Hỏi bệnh)</label>
-                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[80px] resize-none outline-none" 
+                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[80px] resize-none outline-none"
                         placeholder="Bệnh nhân than phiền gì?..." onChange={e => handleChange('s', e.target.value)} />
                 </div>
                 <div className="bg-green-50/50 p-3 rounded-lg border border-green-100">
                     <label className="text-xs font-bold text-green-600 uppercase mb-2 flex items-center gap-1"><Stethoscope size={12}/> O (Khám thấy)</label>
-                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[80px] resize-none outline-none" 
+                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[80px] resize-none outline-none"
                         placeholder="Mạch, nhiệt, nghe phổi..." onChange={e => handleChange('o', e.target.value)} />
                 </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-orange-50/50 p-3 rounded-lg border border-orange-100">
                     <label className="text-xs font-bold text-orange-600 uppercase mb-2 flex items-center gap-1"><Activity size={12}/> A (Đánh giá)</label>
-                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[60px] resize-none outline-none" 
+                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[60px] resize-none outline-none"
                         placeholder="Biện luận chẩn đoán..." onChange={e => handleChange('a', e.target.value)} />
                 </div>
                 <div className="bg-purple-50/50 p-3 rounded-lg border border-purple-100">
                     <label className="text-xs font-bold text-purple-600 uppercase mb-2 flex items-center gap-1"><ClipboardList size={12}/> P (Kế hoạch)</label>
-                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[60px] resize-none outline-none" 
+                    <textarea className="w-full bg-transparent border-0 focus:ring-0 p-0 text-sm min-h-[60px] resize-none outline-none"
                         placeholder="Hướng điều trị..." onChange={e => handleChange('p', e.target.value)} />
                 </div>
             </div>
@@ -76,23 +76,23 @@ interface Props {
   setIcd10: (val: string) => void;
   isPrimary: boolean;
   setIsPrimary: (val: boolean) => void;
-  
-  onSave: () => void;
+
+  onSave: () => Promise<boolean>;
 }
 
-const DiagnosisTab = ({ 
-    historyNotes, setNoteContent, setNoteTypeParent, 
-    diagnosis, setDiagnosis, 
+const DiagnosisTab = ({
+    historyNotes, setNoteContent, setNoteTypeParent,
+    diagnosis, setDiagnosis,
     icd10, setIcd10, isPrimary, setIsPrimary,
-    onSave 
+    onSave
 }: Props) => {
   const { id } = useParams();
   const encounterId = Number(id);
-  
+
   const [selectedType, setSelectedType] = useState<NoteType>('SOAP');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const notesEndRef = useRef<HTMLDivElement>(null);
-  
+
   // State danh sách chẩn đoán (Load riêng)
   const [diagnosesList, setDiagnosesList] = useState<DiagnosisItem[]>([]);
 
@@ -122,17 +122,17 @@ const DiagnosisTab = ({
     setNoteContent('');
   };
 
-  const handleSaveInternal = () => {
-      onSave(); // Gọi hàm lưu của cha (Lưu Note + Lưu ICD10 mới)
-      setIsModalOpen(false);
+  const handleSaveInternal = async () => {
+    // Nếu API lỗi, giữ cửa sổ mở để người dùng kiểm tra dữ liệu.
+    if (await onSave()) setIsModalOpen(false);
   };
 
   return (
     <div className="h-full flex flex-col relative">
-      
+
       {/* KHU VỰC CHÍNH (Chia 2 cột: Trái Timeline - Phải Chẩn đoán) */}
       <div className="flex-1 flex gap-4 overflow-hidden">
-          
+
           {/* CỘT TRÁI (65%): TIMELINE LỊCH SỬ */}
           <div className="flex-[2] bg-gray-50 rounded-xl border border-gray-200 flex flex-col overflow-hidden">
             <div className="bg-white border-b px-6 py-4 flex items-center justify-between sticky top-0 z-10 shadow-sm">
@@ -203,7 +203,7 @@ const DiagnosisTab = ({
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
             <div className="bg-white w-full max-w-5xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
-                
+
                 {/* Header Modal */}
                 <div className="flex items-center justify-between px-6 py-4 border-b">
                     <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
@@ -240,7 +240,7 @@ const DiagnosisTab = ({
                                 <textarea rows={3} className="w-full p-3 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none resize-none"
                                     placeholder="VD: Viêm họng cấp..." value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />
                             </div>
-                            
+
                             <div className="bg-orange-50/50 p-4 rounded-xl border border-orange-100">
                                 <label className="block text-xs font-bold text-orange-700 uppercase mb-3 flex items-center gap-1">
                                     <Activity size={14}/> Thêm ICD-10
@@ -254,13 +254,13 @@ const DiagnosisTab = ({
                                             <AlertCircle size={16} className="absolute left-2.5 top-2.5 text-orange-400"/>
                                         </div>
                                     </div>
-                                    
+
                                     <label className="flex items-center gap-2 cursor-pointer select-none bg-white p-2 rounded-lg border border-orange-100 hover:border-orange-300 transition">
                                         <input type="checkbox" className="w-4 h-4 text-orange-600 rounded focus:ring-orange-500 border-gray-300"
                                             checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
                                         <span className="text-sm font-medium text-gray-700">Đây là bệnh chính</span>
                                     </label>
-                                    
+
                                     <p className="text-[10px] text-gray-400 italic mt-2">* Nhập mã chính xác để lưu vào hệ thống.</p>
                                 </div>
                             </div>
