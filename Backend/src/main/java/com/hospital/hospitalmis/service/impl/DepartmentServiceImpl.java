@@ -49,7 +49,7 @@ public class DepartmentServiceImpl implements DepartmentService {
     @Override
     @Transactional(readOnly = true)
     public DepartmentDto getById(Long id) {
-        Department dep = departmentRepository.findById(id)
+        Department dep = departmentRepository.findByIdAndIsDeletedFalse(id)
                 .orElseThrow(() -> new RuntimeException("Department not found"));
         return toDto(dep);
     }

@@ -8,24 +8,27 @@ import com.hospital.hospitalmis.service.EncounterService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.time.LocalDate;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api")
+@PreAuthorize("denyAll()")
 public class EncounterController {
 
     private final EncounterService encounterService;
     private final EncounterDetailService encounterDetailService;
 
     public EncounterController(EncounterService encounterService,
-                               EncounterDetailService encounterDetailService) {
+            EncounterDetailService encounterDetailService) {
         this.encounterService = encounterService;
         this.encounterDetailService = encounterDetailService;
     }
 
-    // POST /api/encounters  -> tạo lượt khám mới
+    // POST /api/encounters -> tạo lượt khám mới
+    @PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST')")
     @PostMapping("/encounters")
     public ResponseEntity<EncounterResponse> createEncounter(
             @RequestBody EncounterCreateRequest request) {
@@ -33,18 +36,20 @@ public class EncounterController {
         EncounterResponse created = encounterService.createEncounter(request);
         return ResponseEntity.ok(created);
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/encounters")
     public ResponseEntity<List<EncounterResponse>> searchEncounters(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
-    ) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
         return ResponseEntity.ok(encounterService.search(keyword, departmentId, status, fromDate, toDate));
     }
 
     // GET /api/encounters/{id} -> xem chi tiết 1 Encounter
+    @PreAuthorize("hasAnyRole('ADMIN','RECEPTIONIST','DOCTOR')")
     @GetMapping("/encounters/{id}")
     public ResponseEntity<EncounterResponse> getEncounter(@PathVariable Long id) {
         EncounterResponse dto = encounterService.getEncounter(id);
@@ -52,6 +57,7 @@ public class EncounterController {
     }
 
     // GET /api/patients/{patientId}/encounters -> lịch sử khám của 1 bệnh nhân
+    @PreAuthorize("hasAnyRole('ADMIN','DOCTOR')")
     @GetMapping("/patients/{patientId}/encounters")
     public ResponseEntity<List<EncounterResponse>> getEncountersByPatient(
             @PathVariable Long patientId) {
@@ -60,7 +66,8 @@ public class EncounterController {
         return ResponseEntity.ok(list);
     }
 
-    // POST /api/encounters/{id}/notes  -> thêm note
+    // POST /api/encounters/{id}/notes -> thêm note
+    @PreAuthorize("hasRole('DOCTOR')")
     @PostMapping("/encounters/{id}/notes")
     public ResponseEntity<ClinicalNoteResponse> addNote(
             @PathVariable Long id,
@@ -71,6 +78,7 @@ public class EncounterController {
     }
 
     // GET /api/encounters/{id}/notes -> lấy tất cả note của encounter
+    @PreAuthorize("hasRole('DOCTOR')")
     @GetMapping("/encounters/{id}/notes")
     public ResponseEntity<List<ClinicalNoteResponse>> getNotes(@PathVariable Long id) {
         List<ClinicalNoteResponse> list = encounterService.getNotesByEncounter(id);
@@ -78,6 +86,7 @@ public class EncounterController {
     }
 
     // POST /api/encounters/{id}/diagnoses -> thêm chẩn đoán
+    @PreAuthorize("hasRole('DOCTOR')")
     @PostMapping("/encounters/{id}/diagnoses")
     public ResponseEntity<DiagnosisResponse> addDiagnosis(
             @PathVariable Long id,
@@ -88,38 +97,46 @@ public class EncounterController {
     }
 
     // GET /api/encounters/{id}/diagnoses -> danh sách chẩn đoán
+    @PreAuthorize("hasRole('DOCTOR')")
     @GetMapping("/encounters/{id}/diagnoses")
     public ResponseEntity<List<DiagnosisResponse>> getDiagnoses(@PathVariable Long id) {
         List<DiagnosisResponse> list = encounterService.getDiagnosesByEncounter(id);
         return ResponseEntity.ok(list);
     }
-    // GET /api/encounters/{id}/detail  -> gộp full thông tin encounter
+
+    // GET /api/encounters/{id}/detail -> gộp full thông tin encounter
+    @PreAuthorize("hasRole('DOCTOR')")
     @GetMapping("/encounters/{id}/detail")
     public ResponseEntity<EncounterDetailResponse> getEncounterDetail(@PathVariable Long id) {
         EncounterDetailResponse dto = encounterDetailService.getEncounterDetail(id);
         return ResponseEntity.ok(dto);
     }
+
     // PUT /api/encounters/{id}/status?status=IN_PROGRESS
+    @PreAuthorize("hasRole('DOCTOR')")
     @PutMapping("/encounters/{id}/status")
     public ResponseEntity<Void> updateStatus(
             @PathVariable Long id,
-            @RequestParam String status
-    ) {
+            @RequestParam String status) {
         encounterService.updateStatus(id, status);
         return ResponseEntity.ok().build();
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/encounters/{id}")
     public ResponseEntity<Void> deleteEncounter(@PathVariable Long id) {
         encounterService.deleteEncounter(id); // Hàm này ta vừa thêm bên Service
         return ResponseEntity.noContent().build();
     }
 
-    // GET /api/encounters/doctor-queue/{doctorId}
-    @GetMapping("/encounters/doctor-queue/{doctorId}")
-    public ResponseEntity<List<EncounterResponse>> getDoctorQueue(@PathVariable Long doctorId) {
-        return ResponseEntity.ok(encounterService.getDoctorQueue(doctorId));
+    // GET /api/encounters/doctor-queue
+    @PreAuthorize("hasRole('DOCTOR')")
+    @GetMapping("/encounters/doctor-queue")
+    public ResponseEntity<List<EncounterResponse>> getDoctorQueue() {
+        return ResponseEntity.ok(encounterService.getDoctorQueue());
     }
 
+    @PreAuthorize("hasRole('DOCTOR')")
     @PatchMapping("encounters/{id}/vitals")
     public ResponseEntity<EncounterResponse> updateVitals(
             @PathVariable Long id,

@@ -1,18 +1,18 @@
 package com.hospital.hospitalmis.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.hospital.hospitalmis.dto.EncounterResponse;
 import com.hospital.hospitalmis.dto.account.ChangePasswordRequest;
 import com.hospital.hospitalmis.dto.account.PatientProfileUpdateRequest;
 import com.hospital.hospitalmis.dto.appointment.AppointmentDetailDto;
 import com.hospital.hospitalmis.dto.appointment.AppointmentRequest;
 import com.hospital.hospitalmis.dto.auth.CurrentUserResponse;
-import com.hospital.hospitalmis.dto.encounter.EncounterDetailResponse; // Cần tạo DTO rút gọn nếu chưa có
+import com.hospital.hospitalmis.dto.encounter.EncounterDetailResponse;
 import com.hospital.hospitalmis.entity.UserAccount;
 import com.hospital.hospitalmis.repository.UserAccountRepository;
 import com.hospital.hospitalmis.service.AppointmentService;
 import com.hospital.hospitalmis.service.EncounterDetailService;
 import com.hospital.hospitalmis.service.EncounterService;
-import com.hospital.hospitalmis.service.PatientService;
 import com.hospital.hospitalmis.service.impl.PatientPortalServiceImpl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -77,7 +77,8 @@ public class PatientPortalController {
         return ua.getPatientId();
     }
 
-    // 1. Xem lịch sử khám bệnh
+    // 1. Xem lịch sử khám bệnh\
+    @PreAuthorize("hasRole('PATIENT')")
     @GetMapping("/encounters")
     public ResponseEntity<List<EncounterResponse>> getMyEncounters() {
         Long patientId = getCurrentPatientId();
@@ -109,9 +110,10 @@ public class PatientPortalController {
     }
 
     //4.ch tiet encounter
+    @PreAuthorize("hasRole('PATIENT')")
     @GetMapping("/encounters/{id}")
     public ResponseEntity<EncounterDetailResponse> getEncounterDetail(@PathVariable Long id) {
-        EncounterDetailResponse dto = encounterDetailService.getEncounterDetail(id);
+        EncounterDetailResponse dto = encounterDetailService.getEncounterDetailForPatient(id);
         return ResponseEntity.ok(dto);
     }
 

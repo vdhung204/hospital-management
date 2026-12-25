@@ -2,13 +2,15 @@ package com.hospital.hospitalmis.service;
 
 import com.hospital.hospitalmis.dto.*;
 import com.hospital.hospitalmis.dto.encounter.EncounterVitalsUpdate;
+import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.entity.*;
+import com.hospital.hospitalmis.enums.EncounterStatus;
 import com.hospital.hospitalmis.repository.*;
-import com.hospital.hospitalmis.repository.EncounterRepository;
+import com.hospital.hospitalmis.security.SecurityUtils;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.Console;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -27,15 +29,19 @@ public class EncounterService {
     private final ICD10CodeRepository icd10CodeRepository;
     private final AppointmentRepository appointmentRepository;
     private final AuditLogService auditLogService;
+    private final EncounterAccessService encounterAccessService;
+    private final SecurityUtils securityUtils;
 
     public EncounterService(EncounterRepository encounterRepository,
-                            PatientRepository patientRepository,
-                            DepartmentRepository departmentRepository,
-                            EncounterDiagnosisRepository encounterDiagnosisRepository,
-                            ClinicalNoteRepository clinicalNoteRepository,
-                            ICD10CodeRepository icd10CodeRepository,
-                            AppointmentRepository appointmentRepository,
-                            AuditLogService auditLogService) {
+            PatientRepository patientRepository,
+            DepartmentRepository departmentRepository,
+            EncounterDiagnosisRepository encounterDiagnosisRepository,
+            ClinicalNoteRepository clinicalNoteRepository,
+            ICD10CodeRepository icd10CodeRepository,
+            AppointmentRepository appointmentRepository,
+            AuditLogService auditLogService,
+            EncounterAccessService encounterAccessService,
+            SecurityUtils securityUtils) {
         this.encounterRepository = encounterRepository;
         this.patientRepository = patientRepository;
         this.departmentRepository = departmentRepository;
@@ -44,6 +50,8 @@ public class EncounterService {
         this.icd10CodeRepository = icd10CodeRepository;
         this.appointmentRepository = appointmentRepository;
         this.auditLogService = auditLogService;
+        this.encounterAccessService = encounterAccessService;
+        this.securityUtils = securityUtils;
     }
 
     public EncounterResponse createEncounter(EncounterCreateRequest req) {
@@ -64,7 +72,7 @@ public class EncounterService {
         if (req.getAppointmentId() != null) {
             appt = appointmentRepository.findById(req.getAppointmentId())
                     .orElseThrow(() -> new RuntimeException("Appointment not found"));
-            if(!appt.getPatient().getId().equals(patient.getId())) {
+            if (!appt.getPatient().getId().equals(patient.getId())) {
                 throw new RuntimeException("Incorrect patient id");
             }
             // Cập nhật trạng thái lịch hẹn thành DONE (đã đến khám)
@@ -84,34 +92,49 @@ public class EncounterService {
         enc.setIsDeleted(false);
         enc.setQueueNumber(nextQueue);
         enc.setAppointment(appt);
-//        enc.setHeight(req.getHeight());
-//        enc.setWeight(req.getWeight());
-//        enc.setTemperature(req.getTemperature());
-//        enc.setBloodPressure(req.getBloodPressure());
-//        enc.setPulse(req.getPulse());
+        // enc.setHeight(req.getHeight());
+        // enc.setWeight(req.getWeight());
+        // enc.setTemperature(req.getTemperature());
+        // enc.setBloodPressure(req.getBloodPressure());
+        // enc.setPulse(req.getPulse());
 
         Encounter saved = encounterRepository.save(enc);
         auditLogService.log(
                 "CREATE",
                 "Encounter",
                 saved.getId(),
-                "Tạo lượt khám mới cho BN: " + saved.getPatient().getPatientCode()
-        );
+                "Tạo lượt khám mới cho BN: " + saved.getPatient().getPatientCode());
         return mapToResponse(saved);
     }
+
     public void updateStatus(Long id, String newStatus) {
-        Encounter enc = encounterRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
-        String oldStatus = enc.getStatus();
-        enc.setStatus(newStatus);
-        encounterRepository.save(enc);
-        auditLogService.log(
-                "UPDATE_STATUS",
-                "Encounter",
-                id,
-                String.format("Đổi trạng thái từ %s sang %s", oldStatus, newStatus)
-        );
-    }
+        // 1. Lấy lượt khám thuộc bác sĩ hiện tại
+            Encounter enc = encounterAccessService.getAssignedEncounter(id);
+        // 2. Chuyển trạng thái yêu cầu thành Enum
+            EncounterStatus status = EncounterStatus.fromString(newStatus);
+        // 3. Kiểm tra trạng thái hiện tại từ database
+            EncounterStatus statusInDB = EncounterStatus.fromString(enc.getStatus());
+        // 4. Nếu hai trạng thái giống nhau → return
+            if(status == statusInDB){return ;}
+        // 5. Kiểm tra canTransitionTo()
+        // 6. Nếu không hợp lệ → AppException 409
+            if(!statusInDB.canTransitionTo(status)){
+                throw new AppException(409 , "Trạng thái không hợp lệ!");
+            }
+
+        // 7. Cập nhật trạng thái
+        // 8. Lưu database
+        // 9. Ghi Audit Log khi thực sự có thay đổi
+            String oldStatus = enc.getStatus();
+            enc.setStatus(status.name());
+            encounterRepository.save(enc);
+            auditLogService.log(
+                    "UPDATE_STATUS",
+                    "Encounter",
+                    id,
+                    String.format("Đổi trạng thái từ %s sang %s", oldStatus, status.name()));
+        }
+
     // Hàm Soft Delete
     public void deleteEncounter(Long id) {
         Encounter enc = encounterRepository.findById(id)
@@ -119,24 +142,63 @@ public class EncounterService {
         enc.setIsDeleted(true); // Đánh dấu xóa
         encounterRepository.save(enc);
     }
+
     // Lấy chi tiết 1 Encounter
+    @Transactional(readOnly = true)
     public EncounterResponse getEncounter(Long id) {
-        Encounter enc = encounterRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Encounter enc;
+        // Kiểm tra vai trò được phép
+        // Nếu ADMIN hoặc RECEPTIONIST
+        // Tìm lượt khám chưa xóa
+        if(securityUtils.hasRole("ADMIN") || securityUtils.hasRole("RECEPTIONIST")){
+            enc = encounterRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy lượt khám!"));
+        }
+        // Nếu DOCTOR
+        // Gọi EncounterAccessService
+        else{
+            if(securityUtils.hasRole("DOCTOR")){
+            enc = encounterAccessService.getAssignedEncounter(id);
+            }
+            else{
+                throw new AppException(403,"Bạn không được phép truy cập!");
+            }
+        }
+
+        // Trường hợp còn lại → 403
+
+        // Mapping DTO phù hợp vai trò
+
+        // Encounter enc = encounterRepository.findById(id)
+        //         .orElseThrow(() -> new RuntimeException("Encounter not found"));
         return mapToResponse(enc);
+
     }
 
     // Lịch sử khám theo bệnh nhân
+    @Transactional(readOnly = true)
     public List<EncounterResponse> getEncountersByPatient(Long patientId) {
-        List<Encounter> list = encounterRepository.findByPatient_Id(patientId);
-        return list.stream()
+        List<Encounter> encounters;
+        if(securityUtils.hasRole("ADMIN")){
+            encounters = encounterRepository.findByPatient_IdAndIsDeletedFalse(patientId);
+        }
+        else{
+            if(securityUtils.hasRole("DOCTOR")){
+                encounters = encounterRepository.findByPatient_IdAndDoctorIdAndIsDeletedFalse(patientId, encounterAccessService.getCurrentDoctorId());
+            }else{
+                throw new AppException(403, "Bạn không được phép truy cập");
+        }
+        }
+        return encounters.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 
-    public List<EncounterResponse> search(String keyword, Long departmentId, String status, LocalDate fromDate, LocalDate toDate) {
+    public List<EncounterResponse> search(String keyword, Long departmentId, String status, LocalDate fromDate,
+            LocalDate toDate) {
         // Xử lý ngày giờ: từ đầu ngày fromDate đến cuối ngày toDate
-        LocalDateTime start = (fromDate != null) ? fromDate.atStartOfDay() : LocalDate.now().minusMonths(1).atStartOfDay();
+        LocalDateTime start = (fromDate != null) ? fromDate.atStartOfDay()
+                : LocalDate.now().minusMonths(1).atStartOfDay();
         LocalDateTime end = (toDate != null) ? toDate.atTime(LocalTime.MAX) : LocalDate.now().atTime(LocalTime.MAX);
 
         List<Encounter> list = encounterRepository.searchEncounters(keyword, departmentId, status, start, end);
@@ -145,6 +207,7 @@ public class EncounterService {
                 .map(this::mapToResponse) // Tái sử dụng hàm map có sẵn [cite: 570]
                 .collect(Collectors.toList());
     }
+
     // Map Entity -> DTO
     private EncounterResponse mapToResponse(Encounter enc) {
         EncounterResponse dto = new EncounterResponse();
@@ -169,19 +232,19 @@ public class EncounterService {
         dto.setVisitDate(enc.getVisitDate());
         dto.setStatus(enc.getStatus());
         dto.setQueueNumber(enc.getQueueNumber());
-        if(enc.getHeight() != null) {
+        if (enc.getHeight() != null) {
             dto.setHeight(enc.getHeight());
         }
-        if(enc.getWeight() != null) {
+        if (enc.getWeight() != null) {
             dto.setWeight(enc.getWeight());
         }
-        if(enc.getBloodPressure() != null) {
+        if (enc.getBloodPressure() != null) {
             dto.setBloodPressure(enc.getBloodPressure());
         }
-        if(enc.getPulse() != null) {
+        if (enc.getPulse() != null) {
             dto.setPulse(enc.getPulse());
         }
-        if(enc.getTemperature() != null) {
+        if (enc.getTemperature() != null) {
             dto.setTemperature(enc.getTemperature());
         }
         return dto;
@@ -196,16 +259,16 @@ public class EncounterService {
                 .map(this::mapToResponse) // Sử dụng hàm toDetailDto đã có sẵn
                 .toList();
     }
-    //create clinical note
+
+    // create clinical note
     public ClinicalNoteResponse addNote(Long encounterId, ClinicalNoteCreateRequest req) {
-        Encounter enc = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Encounter enc = encounterAccessService.getEditableEncounter(encounterId);
 
         ClinicalNote note = new ClinicalNote();
         note.setEncounter(enc);
         note.setNoteType(req.getNoteType());
         note.setContent(req.getContent());
-        note.setCreatedBy(req.getCreatedBy());
+        note.setCreatedBy(securityUtils.getCurrentUserId());
         note.setCreatedAt(LocalDateTime.now());
 
         ClinicalNote saved = clinicalNoteRepository.save(note);
@@ -213,6 +276,7 @@ public class EncounterService {
     }
 
     public List<ClinicalNoteResponse> getNotesByEncounter(Long encounterId) {
+        encounterAccessService.getAssignedEncounter(encounterId);
         return clinicalNoteRepository.findByEncounter_IdOrderByCreatedAtAsc(encounterId)
                 .stream()
                 .map(this::mapNoteToResponse)
@@ -229,14 +293,13 @@ public class EncounterService {
         dto.setCreatedAt(note.getCreatedAt());
         return dto;
     }
+
     // create dignosis
     public DiagnosisResponse addDiagnosis(Long encounterId, DiagnosisRequest req) {
-        Encounter enc = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Encounter enc = encounterAccessService.getEditableEncounter(encounterId);
 
         ICD10Code icd = icd10CodeRepository.findById(req.getIcd10Code())
                 .orElseThrow(() -> new RuntimeException("ICD10 code not found"));
-        System.out.println("hehe");
         EncounterDiagnosis diag = new EncounterDiagnosis();
         diag.setEncounter(enc);
         diag.setIcd10Code(icd);
@@ -247,21 +310,26 @@ public class EncounterService {
     }
 
     public EncounterResponse updateVitals(Long id, EncounterVitalsUpdate req) {
-        Encounter enc = encounterRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Encounter enc = encounterAccessService.getEditableEncounter(id);
 
         // Chỉ update nếu giá trị gửi lên khác null (Logic PATCH chuẩn)
-        if (req.getHeight() != null) enc.setHeight(req.getHeight());
-        if (req.getWeight() != null) enc.setWeight(req.getWeight());
-        if (req.getTemperature() != null) enc.setTemperature(req.getTemperature());
-        if (req.getPulse() != null) enc.setPulse(req.getPulse());
-        if (req.getBloodPressure() != null) enc.setBloodPressure(req.getBloodPressure());
+        if (req.getHeight() != null)
+            enc.setHeight(req.getHeight());
+        if (req.getWeight() != null)
+            enc.setWeight(req.getWeight());
+        if (req.getTemperature() != null)
+            enc.setTemperature(req.getTemperature());
+        if (req.getPulse() != null)
+            enc.setPulse(req.getPulse());
+        if (req.getBloodPressure() != null)
+            enc.setBloodPressure(req.getBloodPressure());
 
         Encounter saved = encounterRepository.save(enc);
         return mapToResponse(saved);
     }
 
     public List<DiagnosisResponse> getDiagnosesByEncounter(Long encounterId) {
+        encounterAccessService.getAssignedEncounter(encounterId);
         return encounterDiagnosisRepository.findByEncounter_Id(encounterId).stream()
                 .map(this::mapDiagToResponse)
                 .collect(Collectors.toList());
@@ -279,13 +347,15 @@ public class EncounterService {
         return dto;
     }
 
-    public List<EncounterResponse> getDoctorQueue(Long doctorId) {
+    @Transactional(readOnly = true)
+    public List<EncounterResponse> getDoctorQueue() {
+        Long doctorId = encounterAccessService.getCurrentDoctorId();
         LocalDateTime start = LocalDate.now().atStartOfDay();
         LocalDateTime end = LocalDate.now().atTime(LocalTime.MAX);
 
         return encounterRepository.findDoctorQueue(doctorId, start, end)
                 .stream()
-                .map(this::mapToResponse) // Hàm map cũ bạn đã có
+                .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
 }

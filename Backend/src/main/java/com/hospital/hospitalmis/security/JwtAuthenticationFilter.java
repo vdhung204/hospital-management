@@ -51,16 +51,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             UserDetails userDetails = userDetailsService.loadUserByUsername(username);
 
-            // Token đã validate ở getUsernameFromToken, ở đây đơn giản set auth
-            UsernamePasswordAuthenticationToken auth =
+            //Kiểm tra trạng thái tài khoản
+            if(userDetails.isAccountNonExpired()
+            && userDetails.isAccountNonLocked()
+            && userDetails.isEnabled()
+            && userDetails.isCredentialsNonExpired()){
+                UsernamePasswordAuthenticationToken auth =
                     new UsernamePasswordAuthenticationToken(
                             userDetails,
                             null,
                             userDetails.getAuthorities()
                     );
 
-            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-            SecurityContextHolder.getContext().setAuthentication(auth);
+                auth.setDetails(new WebAuthenticationDetailsSource()
+                .buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(auth);
+            }
         }
 
         filterChain.doFilter(request, response);

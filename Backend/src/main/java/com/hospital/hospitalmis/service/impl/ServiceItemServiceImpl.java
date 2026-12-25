@@ -11,6 +11,7 @@ import com.hospital.hospitalmis.repository.DepartmentRepository;
 import com.hospital.hospitalmis.repository.ServiceItemRepository;
 import com.hospital.hospitalmis.repository.TariffRepository;
 import com.hospital.hospitalmis.service.ServiceItemService;
+import com.hospital.hospitalmis.security.SecurityUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,13 +24,17 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     private final ServiceItemRepository serviceItemRepository;
     private final TariffRepository tariffRepository;
     private final DepartmentRepository departmentRepository;
+    private final SecurityUtils securityUtils;
 
     public ServiceItemServiceImpl(ServiceItemRepository serviceItemRepository,
                                   TariffRepository tariffRepository,
-                                  DepartmentRepository departmentRepository) {
+                                  DepartmentRepository departmentRepository,
+                                  SecurityUtils securityUtils
+                                ) {
         this.serviceItemRepository = serviceItemRepository;
         this.tariffRepository = tariffRepository;
         this.departmentRepository = departmentRepository;
+        this.securityUtils = securityUtils;
     }
 
     private TariffDto toTariffDto(Tariff t) {
@@ -70,18 +75,20 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     @Override
     @Transactional(readOnly = true)
     public List<ServiceItemDto> getAll() {
+        boolean includeTariffs = securityUtils.hasRole("ADMIN");
         return serviceItemRepository.findAll()
                 .stream()
-                .map(s -> toDto(s, true))
+                .map(s -> toDto(s, includeTariffs))
                 .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public ServiceItemDto getById(Long id) {
+        boolean includeTariffs = securityUtils.hasRole("ADMIN");
         ServiceItem s = serviceItemRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Service item not found"));
-        return toDto(s, true);
+        return toDto(s, includeTariffs);
     }
 
     @Override

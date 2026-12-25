@@ -1,7 +1,12 @@
 package com.hospital.hospitalmis.service;
 
 import com.hospital.hospitalmis.entity.Patient;
+import com.hospital.hospitalmis.entity.UserAccount;
 import com.hospital.hospitalmis.repository.PatientRepository;
+import com.hospital.hospitalmis.repository.UserAccountRepository;
+
+import org.springframework.transaction.annotation.Transactional;
+
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -11,26 +16,30 @@ import java.util.Optional;
 public class PatientService {
 
     private final PatientRepository patientRepository;
-
-    public PatientService(PatientRepository patientRepository) {
+    private final UserAccountRepository userAccountRepository;
+    public PatientService(
+        PatientRepository patientRepository,
+        UserAccountRepository userAccountRepository) {
         this.patientRepository = patientRepository;
+        this.userAccountRepository = userAccountRepository;
     }
 
+    //Lấy bệnh nhân chưa xóa mềm
     public List<Patient> getAll() {
-        return patientRepository.findAll();
+        return patientRepository.findByIsDeletedFalse();
     }
+
 
     public Optional<Patient> getById(Long id) {
-        return patientRepository.findById(id);
+        return patientRepository.findByIdAndIsDeletedFalse(id);
     }
-
     public Patient create(Patient p) {
         // sau này anh có thể tự sinh patientCode nếu null
         return patientRepository.save(p);
     }
 
     public Patient update(Long id, Patient data) {
-        return patientRepository.findById(id)
+        return patientRepository.findByIdAndIsDeletedFalse(id)
                 .map(p -> {
                     p.setFullName(data.getFullName());
                     p.setDateOfBirth(data.getDateOfBirth());
@@ -43,7 +52,21 @@ public class PatientService {
                 .orElseThrow(() -> new RuntimeException("Patient not found"));
     }
 
+    @Transactional
     public void delete(Long id) {
-        patientRepository.deleteById(id);
+
+        //1.Xóa mềm bệnh nhân
+        Patient patient = patientRepository
+                .findByIdAndIsDeletedFalse(id)
+                .orElseThrow(()-> new RuntimeException("Patient not found"));
+        patient.setIsDeleted(true);
+        patientRepository.save(patient);
+
+        //2. Vô hiệu hóa tài khoản
+        List<UserAccount> userAccounts = userAccountRepository.findByPatientId(id);
+        for(UserAccount u : userAccounts){
+            u.setIsActive(false);
+        }
+        userAccountRepository.saveAll(userAccounts);
     }
 }

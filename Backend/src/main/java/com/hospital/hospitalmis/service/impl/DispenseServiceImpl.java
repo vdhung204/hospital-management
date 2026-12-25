@@ -7,6 +7,8 @@ import com.hospital.hospitalmis.dto.pharmacy.DispenseItemDto;
 import com.hospital.hospitalmis.entity.*;
 import com.hospital.hospitalmis.repository.*;
 import com.hospital.hospitalmis.service.DispenseService;
+import com.hospital.hospitalmis.service.StaffAccessService;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +25,7 @@ public class DispenseServiceImpl implements DispenseService {
     private final PrescriptionRepository prescriptionRepository;
     private final StaffRepository staffRepository;
     private final DrugBatchRepository drugBatchRepository;
+    private final StaffAccessService staffAccessService;
 
     public DispenseServiceImpl(
             DispenseRepository dispenseRepository,
@@ -30,7 +33,8 @@ public class DispenseServiceImpl implements DispenseService {
             StockTransactionRepository stockTransactionRepository,
             PrescriptionRepository prescriptionRepository,
             StaffRepository staffRepository,
-            DrugBatchRepository drugBatchRepository
+            DrugBatchRepository drugBatchRepository,
+            StaffAccessService staffAccessService
     ) {
         this.dispenseRepository = dispenseRepository;
         this.dispenseItemRepository = dispenseItemRepository;
@@ -38,6 +42,7 @@ public class DispenseServiceImpl implements DispenseService {
         this.prescriptionRepository = prescriptionRepository;
         this.staffRepository = staffRepository;
         this.drugBatchRepository = drugBatchRepository;
+        this.staffAccessService = staffAccessService;
     }
 
     private DispenseItemDto toItemDto(DispenseItem di) {
@@ -96,11 +101,7 @@ public class DispenseServiceImpl implements DispenseService {
         Prescription prescription = prescriptionRepository.findById(request.getPrescriptionId())
                 .orElseThrow(() -> new RuntimeException("Prescription not found"));
 
-        Staff pharmacist = null;
-        if (request.getPharmacistId() != null) {
-            pharmacist = staffRepository.findById(request.getPharmacistId())
-                    .orElseThrow(() -> new RuntimeException("Pharmacist (staff) not found"));
-        }
+        Staff pharmacist = staffAccessService.getCurrentPharmacist();
 
         // 1. Tạo phiếu Dispense
         Dispense dispense = new Dispense();

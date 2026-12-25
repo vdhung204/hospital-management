@@ -1,8 +1,11 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.dto.prescription.*;
 import com.hospital.hospitalmis.entity.*;
 import com.hospital.hospitalmis.repository.*;
+import com.hospital.hospitalmis.security.SecurityUtils;
+import com.hospital.hospitalmis.service.EncounterAccessService;
 import com.hospital.hospitalmis.service.PrescriptionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,24 +18,30 @@ import java.util.stream.Collectors;
 @Transactional
 public class PrescriptionServiceImpl implements PrescriptionService {
 
+    private final EncounterAccessService encounterAccessService;
     private final PrescriptionRepository prescriptionRepository;
     private final PrescriptionItemRepository prescriptionItemRepository;
     private final EncounterRepository encounterRepository;
     private final StaffRepository staffRepository;
     private final DrugRepository drugRepository;
+    private final SecurityUtils securityUtils;
 
     public PrescriptionServiceImpl(
+        EncounterAccessService encounterAccessService,
             PrescriptionRepository prescriptionRepository,
             PrescriptionItemRepository prescriptionItemRepository,
             EncounterRepository encounterRepository,
             StaffRepository staffRepository,
-            DrugRepository drugRepository
+            DrugRepository drugRepository,
+            SecurityUtils securityUtils
     ) {
+        this.encounterAccessService = encounterAccessService;
         this.prescriptionRepository = prescriptionRepository;
         this.prescriptionItemRepository = prescriptionItemRepository;
         this.encounterRepository = encounterRepository;
         this.staffRepository = staffRepository;
         this.drugRepository = drugRepository;
+        this.securityUtils = securityUtils;
     }
 
     private PrescriptionItemDto toItemDto(PrescriptionItem item) {
@@ -78,45 +87,35 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
     @Override
     public PrescriptionDetailDto createPrescription(Long encounterId, PrescriptionCreateRequest request) {
+
+        Encounter encounter = encounterAccessService.getEditableEncounter(encounterId);
+        validatePrescription(request);
         Prescription prescription = prescriptionRepository.findByEncounter_Id(encounterId)
-                .stream()
-                .findFirst()
-                .orElse(null);
-
+            .stream()
+            .findFirst()
+            .orElse(null);
         if (prescription == null) {
-            Encounter encounter = encounterRepository.findById(encounterId)
-                    .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Staff prescriber = staffRepository.findByIdAndIsDeletedFalse(encounterAccessService.getCurrentDoctorId())
+        .orElseThrow(() -> new AppException(404, "Bác sĩ không tồn tại!"));
 
-            Staff prescriber = null;
-            if (request.getPrescriberId() != null) {
-                prescriber = staffRepository.findById(request.getPrescriberId()).orElse(null);
-            } else if (encounter.getDoctorId() != null) {
-                prescriber = staffRepository.findById(encounter.getDoctorId()).orElse(null);
-            }
-
-            prescription = new Prescription();
-            prescription.setEncounter(encounter);
-            prescription.setPrescriber(prescriber);
-            prescription.setCreatedAt(LocalDateTime.now());
-            prescription.setStatus("ACTIVE");
-            prescription = prescriptionRepository.save(prescription);
+        prescription = new Prescription();
+        prescription.setEncounter(encounter);
+        prescription.setPrescriber(prescriber);
+        prescription.setCreatedAt(LocalDateTime.now());
+        prescription.setStatus("ACTIVE");
+        prescription = prescriptionRepository.save(prescription);
         } else {
-            if(prescription.getStatus().equals("DONE")) {
-                return toDetailDto(prescription);
+            if(!"ACTIVE".equals(prescription.getStatus())) {
+                throw new AppException(409, "Trạng thái đơn thuốc không hợp lệ!");
             }
             prescription.getItems().clear();
-            prescription.setCreatedAt(LocalDateTime.now());
+            //prescription.setCreatedAt(LocalDateTime.now());
         }
 
         if (request.getItems() != null) {
             for (PrescriptionItemRequest itemReq : request.getItems()) {
                 Drug drug = drugRepository.findById(itemReq.getDrugId())
                         .orElseThrow(() -> new RuntimeException("Drug not found: " + itemReq.getDrugId()));
-
-                if (itemReq.getQuantity() == null || itemReq.getQuantity() <= 0) {
-                    throw new RuntimeException("Quantity must be > 0 for drug " + drug.getName());
-                }
-
                 PrescriptionItem item = new PrescriptionItem();
                 item.setPrescription(prescription);
                 item.setDrug(drug);
@@ -124,30 +123,72 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 item.setFrequency(itemReq.getFrequency());
                 item.setDurationDays(itemReq.getDurationDays());
                 item.setQuantity(itemReq.getQuantity());
-
-                prescriptionItemRepository.save(item);
+                prescription.addItem(item);
             }
         }
         return toDetailDto(prescription);
+
     }
 
+    private void validatePrescription(PrescriptionCreateRequest request){
+        if(request.getItems() == null || request.getItems().isEmpty() ){
+            throw new AppException(400, "Đơn thuốc trống!");
+        }
+        else{
+            for (PrescriptionItemRequest item : request.getItems()) {
+                if(item == null){
+                    throw new AppException(400, "Item trống!");
+                }
+                if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                    throw new AppException(400,"Số lượng không hợp lệ!");
+                }
+            }
+        }
+    }
     @Override
     @Transactional(readOnly = true)
     public PrescriptionDetailDto getById(Long id) {
         Prescription p = prescriptionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Prescription not found"));
-        return toDetailDto(p);
+            .orElseThrow(() -> new AppException(404,"Prescription not found"));
+        if (securityUtils.hasRole("ADMIN" )|| securityUtils.hasRole("PHARMACIST")) {
+            return toDetailDto(p);
+
+        } else if (securityUtils.hasRole("DOCTOR")) {
+            encounterAccessService.getAssignedEncounter(p.getEncounter().getId());
+            return toDetailDto(p);
+        } else {
+
+            throw new AppException(403, "Bạn không có quyền truy cập!");
+        }
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PrescriptionDetailDto> getByEncounter(Long encounterId) {
+        validatePrescriptionReadAccess(encounterId);
         return prescriptionRepository.findByEncounter_Id(encounterId)
                 .stream()
                 .map(this::toDetailDto)
                 .toList();
     }
+    private void validatePrescriptionReadAccess( Long encounterId) {
 
+            if (securityUtils.hasRole("ADMIN" )|| securityUtils.hasRole("PHARMACIST")) {
+                return;
+            }
+
+            if (securityUtils.hasRole("DOCTOR")) {
+                encounterAccessService.getAssignedEncounter(encounterId);
+                return;
+            }
+
+            if (securityUtils.hasRole("PATIENT")) {
+                encounterAccessService.getPatientEncounter(encounterId);
+                return;
+            }
+
+            throw new AppException(403, "Bạn không có quyền xem đơn thuốc!");
+        }
     @Override
     public List<PrescriptionDetailDto> getPendingPrescriptions() {
         return prescriptionRepository.findPendingPrescriptions()
@@ -158,8 +199,12 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     @Override
     public PrescriptionDetailDto cancelPrescription(Long id) {
         Prescription p = prescriptionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Prescription not found"));
-
+                .orElseThrow(() -> new AppException(404,"Prescription not found"));
+        Long encounterId = p.getEncounter().getId();
+        encounterAccessService.getEditableEncounter(encounterId);
+        if(p.getStatus().equals("DONE") || p.getStatus().equals("CANCELLED")){
+            throw new AppException(409, "Trạng thái hiện tại không hợp lệ!");
+        }
         p.setStatus("CANCELLED");
         Prescription saved = prescriptionRepository.save(p);
         return toDetailDto(saved);

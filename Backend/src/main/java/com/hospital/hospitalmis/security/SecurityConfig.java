@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.security;
 
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -16,13 +18,12 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import org.springframework.web.filter.CorsFilter;
 
-import com.hospital.hospitalmis.security.JwtAuthenticationFilter;
 import java.util.List;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
@@ -44,11 +45,71 @@ public class SecurityConfig {
                 // 3. Phân quyền truy cập
                 .authorizeHttpRequests(auth -> auth
                         // API public (Login, Register)
-                        .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers(
+                            HttpMethod.POST,
+                            "/api/auth/login",
+                            "/api/auth/register/patient"
+                        ).permitAll()
 
                         // Swagger UI
-                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .requestMatchers(
+                            "/v3/api-docs/**",
+                            "/swagger-ui/**",
+                            "/swagger-ui.html"
+                        ).permitAll()
 
+                        //Chỉ admin mới tạo tk nhân viên
+                        .requestMatchers(
+                            HttpMethod.POST,
+                            "/api/auth/admin/register/staff"
+                        ).hasRole("ADMIN")
+
+                        .requestMatchers(
+                            HttpMethod.GET,
+                            "/api/auth/me"
+                        ).authenticated()
+
+                        // Xem danh sách bác sĩ
+                        .requestMatchers(
+                            HttpMethod.GET,
+                            "/api/staffs/doctors"
+                        ).hasAnyRole("ADMIN","DOCTOR","RECEPTIONIST","PATIENT")
+
+                        //QUản lý nhân viên
+                        .requestMatchers(
+                            "/api/staffs/**"
+                        ).hasRole("ADMIN")
+
+                        //Xem danh sách khoa cho người admin
+                        .requestMatchers(
+                            HttpMethod.GET,
+                            "/api/departments/admin"
+                        ).hasRole("ADMIN")
+
+                        //Xem danh sách khoa chưa xóa
+                        .requestMatchers(
+                            HttpMethod.GET,
+                            "/api/departments",
+                            "/api/departments/{id}"
+                        ).authenticated()
+
+                        // Thêm sửa xóa phòng ban
+                        .requestMatchers(
+                            "/api/departments/**"
+                        ).hasRole("ADMIN")
+
+                        //Xem danh mục
+                        .requestMatchers(
+                            HttpMethod.GET,
+                            "/api/service-items",
+                            "/api/service-items/{id}"
+                        ).hasAnyRole("ADMIN", "DOCTOR")
+                        // Quản lý danh mục dịch vụ, xét nghiệm và CĐHA
+                        .requestMatchers(
+                            "/api/service-items/**",
+                            "/api/lab-tests/**",
+                            "/api/imaging-procedures/**"
+                        ).hasRole("ADMIN")
                         // Các API khác yêu cầu đăng nhập
                         .anyRequest().authenticated()
                 )
