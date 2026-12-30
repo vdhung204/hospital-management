@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.master.ImagingProcedureDto;
 import com.hospital.hospitalmis.dto.master.ImagingProcedureRequest;
 import com.hospital.hospitalmis.entity.ImagingProcedure;
@@ -53,7 +55,7 @@ public class ImagingProcedureServiceImpl {
     public ImagingProcedureDto create(ImagingProcedureRequest req) {
         // 1. Tìm ServiceItem
         ServiceItem si = serviceItemRepository.findById(req.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy ServiceItem: " + req.getServiceItemId()));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy ServiceItem: " + req.getServiceItemId()));
 
         // 2. Tạo Entity
         ImagingProcedure img = new ImagingProcedure();
@@ -69,10 +71,10 @@ public class ImagingProcedureServiceImpl {
 
     public ImagingProcedureDto update(Long id, ImagingProcedureRequest req) {
         ImagingProcedure img = imagingRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy Imaging Procedure"));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy Imaging Procedure"));
 
         ServiceItem si = serviceItemRepository.findById(req.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("ServiceItem không tồn tại"));
+                .orElseThrow(() -> new AppException(404, "ServiceItem không tồn tại"));
 
         img.setCode(req.getCode());
         img.setName(req.getName());

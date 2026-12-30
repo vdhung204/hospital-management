@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.master.ServiceItemDto;
 import com.hospital.hospitalmis.dto.master.ServiceItemRequest;
 import com.hospital.hospitalmis.dto.master.TariffDto;
@@ -87,14 +89,14 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     public ServiceItemDto getById(Long id) {
         boolean includeTariffs = securityUtils.hasRole("ADMIN");
         ServiceItem s = serviceItemRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Service item not found"));
+                .orElseThrow(() -> new AppException(404, "Service item not found"));
         return toDto(s, includeTariffs);
     }
 
     @Override
     public ServiceItemDto create(ServiceItemRequest request) {
         if (serviceItemRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Service item code already exists");
+            throw new AppException(409, "Service item code already exists");
         }
 
         ServiceItem s = new ServiceItem();
@@ -104,7 +106,7 @@ public class ServiceItemServiceImpl implements ServiceItemService {
 
         if (request.getDepartmentId() != null) {
             Department dep = departmentRepository.findById(request.getDepartmentId())
-                    .orElseThrow(() -> new RuntimeException("Department not found"));
+                    .orElseThrow(() -> new AppException(404, "Department not found"));
             s.setDepartment(dep);
         }
 
@@ -115,11 +117,11 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     @Override
     public ServiceItemDto update(Long id, ServiceItemRequest request) {
         ServiceItem s = serviceItemRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Service item not found"));
+                .orElseThrow(() -> new AppException(404, "Service item not found"));
 
         if (!s.getCode().equals(request.getCode())
                 && serviceItemRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Service item code already exists");
+            throw new AppException(409, "Service item code already exists");
         }
 
         s.setCode(request.getCode());
@@ -128,7 +130,7 @@ public class ServiceItemServiceImpl implements ServiceItemService {
 
         if (request.getDepartmentId() != null) {
             Department dep = departmentRepository.findById(request.getDepartmentId())
-                    .orElseThrow(() -> new RuntimeException("Department not found"));
+                    .orElseThrow(() -> new AppException(404, "Department not found"));
             s.setDepartment(dep);
         } else {
             s.setDepartment(null);
@@ -156,7 +158,7 @@ public class ServiceItemServiceImpl implements ServiceItemService {
     @Override
     public TariffDto addTariff(Long serviceItemId, TariffRequest request) {
         ServiceItem s = serviceItemRepository.findById(serviceItemId)
-                .orElseThrow(() -> new RuntimeException("Service item not found"));
+                .orElseThrow(() -> new AppException(404, "Service item not found"));
 
         Tariff t = new Tariff();
         t.setServiceItem(s);

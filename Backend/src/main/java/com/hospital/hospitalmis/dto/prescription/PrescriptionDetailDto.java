@@ -4,6 +4,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public class PrescriptionDetailDto {
+    private Boolean paymentCleared;
+    public Boolean getPaymentCleared() { return paymentCleared; }
+    public void setPaymentCleared(Boolean value) { paymentCleared = value; }
+
 
     private Long id;
     private Long encounterId;

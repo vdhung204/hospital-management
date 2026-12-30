@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.master.LabTestDto;
 import com.hospital.hospitalmis.dto.master.LabTestRequest;
 import com.hospital.hospitalmis.entity.LabTest;
@@ -53,11 +55,11 @@ public class LabTestServiceImpl  {
     public LabTestDto create(LabTestRequest req) {
         // 1. Tìm ServiceItem gốc (Bắt buộc phải có)
         ServiceItem si = serviceItemRepository.findById(req.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy ServiceItem với ID: " + req.getServiceItemId()));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy ServiceItem với ID: " + req.getServiceItemId()));
 
         // 2. Validate trùng mã (nếu cần)
         if (labTestRepository.existsByCode(req.getCode())) {
-            throw new RuntimeException("Mã xét nghiệm đã tồn tại: " + req.getCode());
+            throw new AppException(409, "Mã xét nghiệm đã tồn tại: " + req.getCode());
         }
 
         // 3. Tạo Entity
@@ -75,10 +77,10 @@ public class LabTestServiceImpl  {
 
     public LabTestDto update(Long id, LabTestRequest req) {
         LabTest lab = labTestRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy LabTest"));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy LabTest"));
 
         ServiceItem si = serviceItemRepository.findById(req.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("ServiceItem không tồn tại"));
+                .orElseThrow(() -> new AppException(404, "ServiceItem không tồn tại"));
 
         lab.setCode(req.getCode());
         lab.setName(req.getName());

@@ -1,5 +1,6 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.service.BillingLedger;
 import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.dto.prescription.*;
 import com.hospital.hospitalmis.entity.*;
@@ -26,15 +27,17 @@ public class PrescriptionServiceImpl implements PrescriptionService {
     private final DrugRepository drugRepository;
     private final SecurityUtils securityUtils;
 
+    private final BillingLedger ledger;
+
     public PrescriptionServiceImpl(
-        EncounterAccessService encounterAccessService,
+            EncounterAccessService encounterAccessService,
             PrescriptionRepository prescriptionRepository,
             PrescriptionItemRepository prescriptionItemRepository,
             EncounterRepository encounterRepository,
             StaffRepository staffRepository,
             DrugRepository drugRepository,
-            SecurityUtils securityUtils
-    ) {
+            SecurityUtils securityUtils, BillingLedger ledger) {
+        this.ledger = ledger;
         this.encounterAccessService = encounterAccessService;
         this.prescriptionRepository = prescriptionRepository;
         this.prescriptionItemRepository = prescriptionItemRepository;
@@ -79,8 +82,7 @@ public class PrescriptionServiceImpl implements PrescriptionService {
             dto.setPrescriberName(p.getPrescriber().getFullName()); // field trong Staff
         }
 
-        List<PrescriptionItemDto> itemDtos =
-                p.getItems().stream().map(this::toItemDto).toList();
+        List<PrescriptionItemDto> itemDtos = p.getItems().stream().map(this::toItemDto).toList();
         dto.setItems(itemDtos);
         return dto;
     }
@@ -90,67 +92,71 @@ public class PrescriptionServiceImpl implements PrescriptionService {
 
         Encounter encounter = encounterAccessService.getEditableEncounter(encounterId);
         validatePrescription(request);
-        Prescription prescription = prescriptionRepository.findByEncounter_Id(encounterId)
-            .stream()
-            .findFirst()
-            .orElse(null);
+        Prescription prescription = prescriptionRepository.findByEncounterIdForUpdate(encounterId)
+                .stream()
+                .findFirst()
+                .orElse(null);
         if (prescription == null) {
-        Staff prescriber = staffRepository.findByIdAndIsDeletedFalse(encounterAccessService.getCurrentDoctorId())
-        .orElseThrow(() -> new AppException(404, "Bác sĩ không tồn tại!"));
+            Staff prescriber = staffRepository.findByIdAndIsDeletedFalse(encounterAccessService.getCurrentDoctorId())
+                    .orElseThrow(() -> new AppException(404, "Bác sĩ không tồn tại!"));
 
-        prescription = new Prescription();
-        prescription.setEncounter(encounter);
-        prescription.setPrescriber(prescriber);
-        prescription.setCreatedAt(LocalDateTime.now());
-        prescription.setStatus("ACTIVE");
-        prescription = prescriptionRepository.save(prescription);
+            prescription = new Prescription();
+            prescription.setEncounter(encounter);
+            prescription.setPrescriber(prescriber);
+            prescription.setCreatedAt(LocalDateTime.now());
+            prescription.setStatus("ACTIVE");
+            prescription = prescriptionRepository.save(prescription);
         } else {
-            if(!"ACTIVE".equals(prescription.getStatus())) {
+            if (!"ACTIVE".equals(prescription.getStatus())) {
                 throw new AppException(409, "Trạng thái đơn thuốc không hợp lệ!");
             }
             prescription.getItems().clear();
-            //prescription.setCreatedAt(LocalDateTime.now());
+            // prescription.setCreatedAt(LocalDateTime.now());
         }
+        for (PrescriptionItemRequest itemReq : request.getItems()) {
+            Drug drug = drugRepository.findByIdAndIsDeletedFalse(itemReq.getDrugId())
+                    .orElseThrow(() -> new AppException(404, "Drug not found: " + itemReq.getDrugId()));
+            PrescriptionItem item = new PrescriptionItem();
+            item.setPrescription(prescription);
+            item.setDrug(drug);
+            item.setDose(itemReq.getDose());
+            item.setFrequency(itemReq.getFrequency());
+            item.setDurationDays(itemReq.getDurationDays());
+            item.setQuantity(itemReq.getQuantity());
+            prescription.addItem(item);
 
-        if (request.getItems() != null) {
-            for (PrescriptionItemRequest itemReq : request.getItems()) {
-                Drug drug = drugRepository.findById(itemReq.getDrugId())
-                        .orElseThrow(() -> new RuntimeException("Drug not found: " + itemReq.getDrugId()));
-                PrescriptionItem item = new PrescriptionItem();
-                item.setPrescription(prescription);
-                item.setDrug(drug);
-                item.setDose(itemReq.getDose());
-                item.setFrequency(itemReq.getFrequency());
-                item.setDurationDays(itemReq.getDurationDays());
-                item.setQuantity(itemReq.getQuantity());
-                prescription.addItem(item);
-            }
         }
         return toDetailDto(prescription);
 
     }
 
-    private void validatePrescription(PrescriptionCreateRequest request){
-        if(request.getItems() == null || request.getItems().isEmpty() ){
+    private void validatePrescription(PrescriptionCreateRequest request) {
+        if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new AppException(400, "Đơn thuốc trống!");
-        }
-        else{
+        } else {
             for (PrescriptionItemRequest item : request.getItems()) {
-                if(item == null){
+                if (item == null) {
                     throw new AppException(400, "Item trống!");
                 }
+                if (item.getDrugId() == null
+                        || item.getDrugId() <= 0) {
+                    throw new AppException(
+                            400,
+                            "Mã thuốc không hợp lệ!");
+                }
                 if (item.getQuantity() == null || item.getQuantity() <= 0) {
-                    throw new AppException(400,"Số lượng không hợp lệ!");
+                    throw new AppException(400, "Số lượng không hợp lệ!");
                 }
             }
         }
     }
+
     @Override
     @Transactional(readOnly = true)
     public PrescriptionDetailDto getById(Long id) {
         Prescription p = prescriptionRepository.findById(id)
-            .orElseThrow(() -> new AppException(404,"Prescription not found"));
-        if (securityUtils.hasRole("ADMIN" )|| securityUtils.hasRole("PHARMACIST")) {
+                .orElseThrow(() -> new AppException(404, "Prescription not found"));
+        if (securityUtils.hasRole("ADMIN") || securityUtils.hasRole("PHARMACIST")) {
             return toDetailDto(p);
 
         } else if (securityUtils.hasRole("DOCTOR")) {
@@ -171,38 +177,45 @@ public class PrescriptionServiceImpl implements PrescriptionService {
                 .map(this::toDetailDto)
                 .toList();
     }
-    private void validatePrescriptionReadAccess( Long encounterId) {
 
-            if (securityUtils.hasRole("ADMIN" )|| securityUtils.hasRole("PHARMACIST")) {
-                return;
-            }
+    private void validatePrescriptionReadAccess(Long encounterId) {
 
-            if (securityUtils.hasRole("DOCTOR")) {
-                encounterAccessService.getAssignedEncounter(encounterId);
-                return;
-            }
-
-            if (securityUtils.hasRole("PATIENT")) {
-                encounterAccessService.getPatientEncounter(encounterId);
-                return;
-            }
-
-            throw new AppException(403, "Bạn không có quyền xem đơn thuốc!");
+        if (securityUtils.hasRole("ADMIN") || securityUtils.hasRole("PHARMACIST")) {
+            return;
         }
-    @Override
-    public List<PrescriptionDetailDto> getPendingPrescriptions() {
-        return prescriptionRepository.findPendingPrescriptions()
-                .stream()
-                .map(this::toDetailDto)
-                .collect(Collectors.toList());
+
+        if (securityUtils.hasRole("DOCTOR")) {
+            encounterAccessService.getAssignedEncounter(encounterId);
+            return;
+        }
+
+        if (securityUtils.hasRole("PATIENT")) {
+            encounterAccessService.getPatientEncounter(encounterId);
+            return;
+        }
+
+        throw new AppException(403, "Bạn không có quyền xem đơn thuốc!");
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PrescriptionDetailDto> getPendingPrescriptions() {
+        var pending = prescriptionRepository.findPendingPrescriptions();
+        var cleared = ledger.paidVisits(pending.stream().map(p -> p.getEncounter().getId()).distinct().toList());
+        return pending.stream().map(p -> {
+            var dto = toDetailDto(p);
+            dto.setPaymentCleared(cleared.contains(dto.getEncounterId()));
+            return dto;
+        }).toList();
+    }
+
     @Override
     public PrescriptionDetailDto cancelPrescription(Long id) {
-        Prescription p = prescriptionRepository.findById(id)
-                .orElseThrow(() -> new AppException(404,"Prescription not found"));
+        Prescription p = prescriptionRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(404, "Prescription not found"));
         Long encounterId = p.getEncounter().getId();
         encounterAccessService.getEditableEncounter(encounterId);
-        if(p.getStatus().equals("DONE") || p.getStatus().equals("CANCELLED")){
+        if (!"ACTIVE".equals(p.getStatus())) {
             throw new AppException(409, "Trạng thái hiện tại không hợp lệ!");
         }
         p.setStatus("CANCELLED");

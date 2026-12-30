@@ -1,6 +1,8 @@
 package com.hospital.hospitalmis.service;
 
 import com.hospital.hospitalmis.dto.*;
+import com.hospital.hospitalmis.dto.exception.AppException;
+import com.hospital.hospitalmis.security.SecurityUtils;
 import com.hospital.hospitalmis.dto.clinical_result.*;
 
 import com.hospital.hospitalmis.entity.*;
@@ -18,7 +20,8 @@ public class ClinicalOrderService {
 
     private final ClinicalOrderRepository clinicalOrderRepository;
     private final ClinicalOrderItemRepository clinicalOrderItemRepository;
-    private final EncounterRepository encounterRepository;
+    private final EncounterAccessService encounterAccess;
+    private final SecurityUtils securityUtils;
     private final ServiceItemRepository serviceItemRepository;
     private final LabTestRepository labTestRepository;
     private final ImagingProcedureRepository imagingProcedureRepository;
@@ -29,7 +32,7 @@ public class ClinicalOrderService {
 
     public ClinicalOrderService(ClinicalOrderRepository clinicalOrderRepository,
                                 ClinicalOrderItemRepository clinicalOrderItemRepository,
-                                EncounterRepository encounterRepository,
+                                EncounterAccessService encounterAccess, SecurityUtils securityUtils,
                                 ServiceItemRepository serviceItemRepository,
                                 LabTestRepository labTestRepository,
                                 ImagingProcedureRepository imagingProcedureRepository,
@@ -38,7 +41,8 @@ public class ClinicalOrderService {
                                 StaffRepository staffRepository) {
         this.clinicalOrderRepository = clinicalOrderRepository;
         this.clinicalOrderItemRepository = clinicalOrderItemRepository;
-        this.encounterRepository = encounterRepository;
+        this.encounterAccess = encounterAccess;
+        this.securityUtils = securityUtils;
         this.serviceItemRepository = serviceItemRepository;
         this.labTestRepository = labTestRepository;
         this.imagingProcedureRepository = imagingProcedureRepository;
@@ -49,12 +53,11 @@ public class ClinicalOrderService {
 
     // ---------------- Tạo y lệnh cho 1 encounter ----------------
     public ClinicalOrderResponse createOrder(Long encounterId, ClinicalOrderCreateRequest req) {
-        Encounter enc = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+        Encounter enc = encounterAccess.getEditableEncounter(encounterId);
 
         ClinicalOrder order = new ClinicalOrder();
         order.setEncounter(enc);
-        order.setOrderedBy(req.getOrderedBy());
+        order.setOrderedBy(enc.getDoctorId());
         order.setStatus("ORDERED");
         order.setCreatedAt(LocalDateTime.now());
 
@@ -79,6 +82,7 @@ public class ClinicalOrderService {
 
     // ---------------- Lấy danh sách y lệnh theo encounter ----------------
     public List<ClinicalOrderResponse> getOrdersByEncounter(Long encounterId) {
+        encounterAccess.getAssignedEncounter(encounterId);
         return clinicalOrderRepository.findByEncounter_Id(encounterId)
                 .stream()
                 .map(this::mapOrderToResponse)
@@ -88,15 +92,40 @@ public class ClinicalOrderService {
     // ---------------- Lấy chi tiết 1 y lệnh ----------------
     public ClinicalOrderResponse getOrder(Long orderId) {
         ClinicalOrder order = clinicalOrderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy chỉ định!"));
+        encounterAccess.getAssignedEncounter(order.getEncounter().getId());
         return mapOrderToResponse(order);
     }
 
-    // ---------------- Nhập kết quả lab cho 1 item ----------------
-        public LabResultResponse addLabResult(Long orderItemId, LabResultCreateRequest req) {
-        ClinicalOrderItem item = clinicalOrderItemRepository.findById(orderItemId)
-                .orElseThrow(() -> new RuntimeException("Order item not found"));
+    private ClinicalOrderItem getItem(Long id, String type, boolean writing) {
+        ClinicalOrderItem item = (writing ? clinicalOrderItemRepository.findForUpdate(id)
+                : clinicalOrderItemRepository.findById(id))
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy mục chỉ định!"));
+        Encounter encounter = item.getClinicalOrder().getEncounter();
+        if (!type.equals(item.getItemType()) || !Boolean.FALSE.equals(encounter.getIsDeleted())) {
+            throw new AppException(404, "Không tìm thấy mục chỉ định!");
+        }
+        if (!writing) {
+            encounterAccess.getAssignedEncounter(encounter.getId());
+        } else if (!"IN_PROGRESS".equals(encounter.getStatus()) || !"ORDERED".equals(item.getStatus())) {
+            throw new AppException(409, "Chỉ định không còn chờ kết quả!");
+        }
+        return item;
+    }
 
+    private Long currentTechnicianId() {
+        if (!securityUtils.hasRole("TECHNICIAN")) {
+            throw new AppException(403, "Chỉ kỹ thuật viên được nhập kết quả!");
+        }
+        return staffRepository.findByUser_Id(securityUtils.getCurrentUserId())
+                .filter(s -> Boolean.FALSE.equals(s.getIsDeleted()) && Boolean.TRUE.equals(s.getIsActive()))
+                .map(Staff::getId)
+                .orElseThrow(() -> new AppException(403, "Không có hồ sơ nhân viên đang hoạt động!"));
+    }
+
+    public LabResultResponse addLabResult(Long orderItemId, LabResultCreateRequest req) {
+        Long technicianId = currentTechnicianId();
+        ClinicalOrderItem item = getItem(orderItemId, "LAB_TEST", true);
         LabResult result = new LabResult();
         result.setClinicalOrderItem(item);
         result.setParameterName(req.getParameterName());
@@ -105,7 +134,7 @@ public class ClinicalOrderService {
         result.setRefLow(req.getRefLow());
         result.setRefHigh(req.getRefHigh());
         result.setAbnormalFlag(req.getAbnormalFlag());
-        result.setValidatedBy(req.getValidatedBy());
+        result.setValidatedBy(technicianId);
         result.setValidatedAt(LocalDateTime.now());
 
         LabResult saved = labResultRepository.save(result);
@@ -118,6 +147,7 @@ public class ClinicalOrderService {
     }
 
     public List<LabResultResponse> getLabResultsByOrderItem(Long orderItemId) {
+        getItem(orderItemId, "LAB_TEST", false);
         return labResultRepository.findByClinicalOrderItem_Id(orderItemId)
                 .stream()
                 .map(this::mapLabResultToResponse)
@@ -208,21 +238,19 @@ public class ClinicalOrderService {
 
     // ----- Nhập kết quả CĐHA cho 1 order item -----
     public ImagingResultResponse addImagingResult(Long orderItemId, ImagingResultCreateRequest req) {
-        ClinicalOrderItem item = clinicalOrderItemRepository.findById(orderItemId)
-                .orElseThrow(() -> new RuntimeException("Order item not found"));
+        Long technicianId = currentTechnicianId();
+        ClinicalOrderItem item = getItem(orderItemId, "IMG_PROC", true);
 
         List<ImagingResult> existingList = imagingResultRepository.findByClinicalOrderItem_Id(item.getId());
-        ImagingResult ir ;
-        if(existingList.isEmpty()){
-            ir = new ImagingResult();
-            ir.setClinicalOrderItem(item);
-        }else{
-            ir = existingList.get(0);
+        if (!existingList.isEmpty()) {
+            throw new AppException(409, "Chỉ định này đã có kết quả hình ảnh!");
         }
+        ImagingResult ir = new ImagingResult();
+        ir.setClinicalOrderItem(item);
 
         ir.setReportText(req.getReportText());
         ir.setImpression(req.getImpression());
-        ir.setRadiologistId(req.getRadiologistId());
+        ir.setRadiologistId(technicianId);
         ir.setPacsStudyUid(req.getPacsStudyUid());
         ir.setViewerUrl(req.getViewerUrl());
 
@@ -236,6 +264,7 @@ public class ClinicalOrderService {
     }
 
     public java.util.List<ImagingResultResponse> getImagingResultsByOrderItem(Long orderItemId) {
+        getItem(orderItemId, "IMG_PROC", false);
         return imagingResultRepository.findByClinicalOrderItem_Id(orderItemId)
                 .stream()
                 .map(this::mapImagingResultToResponse)
@@ -254,17 +283,23 @@ public class ClinicalOrderService {
         dto.setViewerUrl(ir.getViewerUrl());
         return dto;
     }
+
+    @Transactional(readOnly = true)
     public List<ClinicalOrderItemResponse> getPendingLabTests() {
-        return clinicalOrderItemRepository.findPendingItems("LAB_TEST")
-                .stream()
-                .map(this::mapOrderItemToResponse) // Dùng lại hàm map cũ
-                .collect(Collectors.toList());
+        return pendingItems("LAB_TEST");
     }
 
+    @Transactional(readOnly = true)
     public List<ClinicalOrderItemResponse> getPendingImaging() {
-        return clinicalOrderItemRepository.findPendingItems("IMG_PROC")
+        return pendingItems("IMG_PROC");
+    }
+
+    private List<ClinicalOrderItemResponse> pendingItems(String type) {
+        boolean all = securityUtils.hasRole("ADMIN") || securityUtils.hasRole("TECHNICIAN");
+        Long doctorId = all ? null : encounterAccess.getCurrentDoctorId();
+        return clinicalOrderItemRepository.findPendingItems(type, doctorId)
                 .stream()
                 .map(this::mapOrderItemToResponse)
-                .collect(Collectors.toList());
+                .toList();
     }
 }

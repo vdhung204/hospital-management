@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import com.hospital.hospitalmis.dto.*;
 import com.hospital.hospitalmis.dto.clinical_result.*;
 import com.hospital.hospitalmis.service.ClinicalOrderService;
@@ -10,6 +12,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
+@PreAuthorize("hasRole('DOCTOR')")
 public class ClinicalOrderController {
 
     private final ClinicalOrderService clinicalOrderService;
@@ -45,6 +48,7 @@ public class ClinicalOrderController {
     }
 
     // POST /api/orders/items/{itemId}/lab-results  : labo nhập kết quả
+    @PreAuthorize("hasRole('TECHNICIAN')")
     @PostMapping("/orders/items/{itemId}/lab-results")
     public ResponseEntity<LabResultResponse> addLabResult(
             @PathVariable Long itemId,
@@ -63,6 +67,7 @@ public class ClinicalOrderController {
         return ResponseEntity.ok(list);
     }
     // POST /api/orders/items/{itemId}/imaging-results  : CĐHA nhập kết quả
+    @PreAuthorize("hasRole('TECHNICIAN')")
     @PostMapping("/orders/items/{itemId}/imaging-results")
     public ResponseEntity<ImagingResultResponse> addImagingResult(
             @PathVariable Long itemId,
@@ -83,6 +88,7 @@ public class ClinicalOrderController {
 
     // NEW: Lấy danh sách chờ Xét nghiệm (cho KTV Lab)
     // GET /api/clinical-orders/pending-labs
+    @PreAuthorize("hasAnyRole('ADMIN', 'DOCTOR', 'TECHNICIAN')")
     @GetMapping("/clinical-orders/pending-labs")
     public ResponseEntity<List<com.hospital.hospitalmis.dto.clinical_result.ClinicalOrderItemResponse>> getPendingLabs() {
         return ResponseEntity.ok(clinicalOrderService.getPendingLabTests());
@@ -90,6 +96,7 @@ public class ClinicalOrderController {
 
     // NEW: Lấy danh sách chờ CĐHA (cho KTV X-Quang)
     // GET /api/clinical-orders/pending-imaging
+    @PreAuthorize("hasAnyRole('ADMIN', 'DOCTOR', 'TECHNICIAN')")
     @GetMapping("/clinical-orders/pending-imaging")
     public ResponseEntity<List<com.hospital.hospitalmis.dto.clinical_result.ClinicalOrderItemResponse>> getPendingImaging() {
         return ResponseEntity.ok(clinicalOrderService.getPendingImaging());

@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.master.DepartmentDto;
 import com.hospital.hospitalmis.dto.master.DepartmentRequest;
 import com.hospital.hospitalmis.entity.Department;
@@ -50,14 +52,14 @@ public class DepartmentServiceImpl implements DepartmentService {
     @Transactional(readOnly = true)
     public DepartmentDto getById(Long id) {
         Department dep = departmentRepository.findByIdAndIsDeletedFalse(id)
-                .orElseThrow(() -> new RuntimeException("Department not found"));
+                .orElseThrow(() -> new AppException(404, "Department not found"));
         return toDto(dep);
     }
 
     @Override
     public DepartmentDto create(DepartmentRequest request) {
         if (departmentRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Department code already exists");
+            throw new AppException(409, "Department code already exists");
         }
 
         Department dep = new Department();
@@ -71,12 +73,12 @@ public class DepartmentServiceImpl implements DepartmentService {
     @Override
     public DepartmentDto update(Long id, DepartmentRequest request) {
         Department dep = departmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Department not found"));
+                .orElseThrow(() -> new AppException(404, "Department not found"));
 
         // nếu đổi code, kiểm tra trùng
         if (!dep.getCode().equals(request.getCode())
                 && departmentRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Department code already exists");
+            throw new AppException(409, "Department code already exists");
         }
 
         dep.setCode(request.getCode());
@@ -89,7 +91,7 @@ public class DepartmentServiceImpl implements DepartmentService {
     @Override
     public void delete(Long id) {
         Department d = departmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Department not found"));
+                .orElseThrow(() -> new AppException(404, "Department not found"));
         d.setIsDeleted(true);
         departmentRepository.save(d);
     }
@@ -97,7 +99,7 @@ public class DepartmentServiceImpl implements DepartmentService {
     @Override
     public void restore(Long id) {
         Department d = departmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Department not found"));
+                .orElseThrow(() -> new AppException(404, "Department not found"));
         d.setIsDeleted(false);
         departmentRepository.save(d);
     }
