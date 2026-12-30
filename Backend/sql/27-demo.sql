@@ -1,0 +1,41 @@
+-- Chỉ dùng trên schema demo mới. Không nạp vào database vận hành.
+SET NAMES utf8mb4;
+START TRANSACTION;
+INSERT INTO department(id,code,name,is_deleted) VALUES
+(1,'OPD','Khám ngoại trú',0),(2,'LAB','Xét nghiệm',0),(3,'PHAR','Dược',0);
+INSERT INTO patient(id,patient_code,full_name,phone,is_deleted) VALUES
+(1,'DEMO-P1','Bệnh nhân mẫu A','0900000261',0),(2,'DEMO-P2','Bệnh nhân mẫu B','0900000262',0);
+INSERT INTO role(id,code,name) VALUES(1,'ADMIN','ADMIN');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(1,'demo_admin','$2b$10$DooOG2uo43YHj8yZD2wOWeBlW983WpbvZ/3Fr/e83eamvrJxukUI2',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(1,1);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(1,1,'DEMO-S1','Demo ADMIN 1','ADMIN',1,1,0);
+INSERT INTO role(id,code,name) VALUES(2,'RECEPTIONIST','RECEPTIONIST');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(2,'demo_desk','$2b$10$UfLDFiNv5uA8AuwC3mQZOunNEdN2ImOo4eKzb/HN5jeIPsf9gxide',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(2,2);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(2,2,'DEMO-S2','Demo RECEPTIONIST 2','RECEPTIONIST',1,1,0);
+INSERT INTO role(id,code,name) VALUES(3,'DOCTOR','DOCTOR');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(3,'demo_doctor','$2b$10$JFsEvpJ3RiJF6qZpoYNoHuS8PcgGKbXSPHZvuGvk1S.K0y1rr721O',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(3,3);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(3,3,'DEMO-S3','Demo DOCTOR 3','DOCTOR',1,1,0);
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(4,'demo_doctor2','$2b$10$lqcVKLeHdx9Ppe/gtGN4ROSqFOc0NkMfSlbl9Emz516FDHJKwaFYC',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(4,3);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(4,4,'DEMO-S4','Demo DOCTOR 4','DOCTOR',1,1,0);
+INSERT INTO role(id,code,name) VALUES(5,'PATIENT','PATIENT');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(5,'demo_patient','$2b$10$gw0DmV65ROy2rNYhFlQZ9uXfPAuABy013iHK9ms0fTjQSei/qm/RC',1,0,NOW(),1);
+INSERT INTO user_role(user_id,role_id) VALUES(5,5);
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(6,'demo_patient2','$2b$10$uegWEJX7BTYmNJC4SbHpYuZQ3YHMAs2N7Mt2e5wmyPxcpIstyochi',1,0,NOW(),2);
+INSERT INTO user_role(user_id,role_id) VALUES(6,5);
+INSERT INTO role(id,code,name) VALUES(7,'PHARMACIST','PHARMACIST');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(7,'demo_pharma','$2b$10$YrATdpOtoRvGBLBTW/SeQ.SLrhLdLnAUN1bd0W.xDcjQtDB3Y0nEG',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(7,7);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(7,7,'DEMO-S7','Demo PHARMACIST 7','PHARMACIST',3,1,0);
+INSERT INTO role(id,code,name) VALUES(8,'TECHNICIAN','TECHNICIAN');
+INSERT INTO user_account(id,username,password_hash,is_active,activation_pending,activated_at,patient_id) VALUES(8,'demo_tech','$2b$10$YpbaZGJHwvAehepjhIPr1u0od2r/eK5fQS2UP.Dmsd3QERnzeuHg.',1,0,NOW(),NULL);
+INSERT INTO user_role(user_id,role_id) VALUES(8,8);
+INSERT INTO staff(id,user_id,staff_code,full_name,staff_type,department_id,is_active,is_deleted) VALUES(8,8,'DEMO-S8','Demo TECHNICIAN 8','TECHNICIAN',2,1,0);
+INSERT INTO service_item(id,code,name,service_type) VALUES(1,'DEMO-EXAM','Khám mẫu','CONSULT'),(2,'DEMO-DRUG','Thuốc mẫu','DRUG');
+INSERT INTO tariff(service_item_id,price,payer_type,effective_from) VALUES(1,100000,'CASH',CURRENT_DATE),(2,5000,'CASH',CURRENT_DATE);
+INSERT INTO drug(id,service_item_id,code,name) VALUES(1,2,'DEMO-D1','Thuốc mẫu');
+INSERT INTO drug_batch(id,drug_id,batch_number,expiry_date,quantity_on_hand,is_deleted) VALUES(1,1,'DEMO-B1',DATE_ADD(CURRENT_DATE,INTERVAL 1 YEAR),100,0);
+INSERT INTO stock_transaction(drug_batch_id,txn_type,quantity,txn_time,reference_type) VALUES(1,'IN',100,NOW(),'INITIAL');
+COMMIT;
