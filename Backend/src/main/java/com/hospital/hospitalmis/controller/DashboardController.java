@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import com.hospital.hospitalmis.dto.dashboard.DashboardStatsDto;
 import com.hospital.hospitalmis.service.DashboardService;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/dashboard")
+@PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST', 'DOCTOR', 'PHARMACIST', 'TECHNICIAN')")
 public class DashboardController {
 
     private final DashboardService dashboardService;

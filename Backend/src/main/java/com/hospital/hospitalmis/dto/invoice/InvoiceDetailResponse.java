@@ -16,6 +16,13 @@ public class InvoiceDetailResponse {
     private BigDecimal totalAmount;
     private BigDecimal discount;
     private BigDecimal netAmount;
+    private BigDecimal totalPatientCopayAmount;
+    private BigDecimal totalExtraChargeAmount;
+
+    public BigDecimal getTotalPatientCopayAmount() { return totalPatientCopayAmount; }
+    public void setTotalPatientCopayAmount(BigDecimal value) { totalPatientCopayAmount = value; }
+    public BigDecimal getTotalExtraChargeAmount() { return totalExtraChargeAmount; }
+    public void setTotalExtraChargeAmount(BigDecimal value) { totalExtraChargeAmount = value; }
     private String status;
     private LocalDateTime createdAt;
 

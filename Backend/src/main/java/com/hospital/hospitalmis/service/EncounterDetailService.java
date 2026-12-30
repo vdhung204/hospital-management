@@ -149,7 +149,7 @@ public class EncounterDetailService {
 
                 // -------- Invoices + payments ----------
                 List<InvoiceDetailResponse> invoices = billingService.getInvoicesByEncounter(encounterId);
-                dto.setInvoices(invoices);
+                dto.setInvoices(invoices.stream().filter(i -> !"CANCELLED".equals(i.getStatus())).toList());
 
                 return dto;
 

@@ -1,8 +1,11 @@
 package com.hospital.hospitalmis.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import com.hospital.hospitalmis.dto.*;
 import com.hospital.hospitalmis.dto.invoice.*;
 import com.hospital.hospitalmis.service.BillingService;
+import com.hospital.hospitalmis.service.BillingLedger;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -10,12 +13,27 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
+@PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST')")
 public class BillingController {
 
     private final BillingService billingService;
 
-    public BillingController(BillingService billingService) {
+    private final BillingLedger ledger;
+
+    public BillingController(BillingService billingService, BillingLedger ledger) {
+        this.ledger = ledger;
         this.billingService = billingService;
+    }
+
+    @GetMapping("/billing/encounters")
+    public BillingLedger.Results search(
+            @RequestParam(defaultValue="") String keyword,
+            @RequestParam(required=false) java.time.LocalDate date,
+            @RequestParam(defaultValue="") String paymentStatus,
+            @RequestParam(required=false) Long encounterId,
+            @RequestParam(defaultValue="0") int page,
+            @RequestParam(defaultValue="10") int size) {
+        return ledger.search(keyword, date, paymentStatus, encounterId, page, size);
     }
 
     // POST /api/invoices  -> tạo hóa đơn mới
@@ -73,7 +91,6 @@ public class BillingController {
 
     @DeleteMapping("/invoices/{id}")
     public ResponseEntity<Void> deleteInvoice(@PathVariable Long id) {
-        System.out.println("da den controller");
         billingService.deleteInvoice(id);
         return ResponseEntity.noContent().build();
     }

@@ -24,7 +24,7 @@ public interface TariffRepository extends JpaRepository<Tariff, Long> {
           AND t.payerType = :payerType
           AND t.effectiveFrom <= :today
           AND (t.effectiveTo IS NULL OR t.effectiveTo >= :today)
-        ORDER BY t.effectiveFrom DESC
+        ORDER BY t.effectiveFrom DESC, t.id DESC
         """)
     List<Tariff> findActiveTariffs(
             @Param("serviceItemId") Long serviceItemId,

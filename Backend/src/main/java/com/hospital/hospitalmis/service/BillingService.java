@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.*;
 import com.hospital.hospitalmis.dto.invoice.*;
 import com.hospital.hospitalmis.entity.*;
@@ -15,7 +17,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional
+@Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class BillingService {
 
     private final InvoiceRepository invoiceRepository;
@@ -25,26 +27,24 @@ public class BillingService {
     private final EncounterRepository encounterRepository;
     private final ServiceItemRepository serviceItemRepository;
     private final TariffRepository tariffRepository;
-    private final ClinicalOrderItemRepository clinicalOrderItemRepository;
-    private final PrescriptionRepository prescriptionRepository;
-    private final PrescriptionItemRepository prescriptionItemRepository;
-    private final DrugRepository drugRepository;
     private final InsuranceCardRepository insuranceCardRepository;
     private final AuditLogService auditLogService;
+    private final jakarta.validation.Validator validator;
 
-    public BillingService(InvoiceRepository invoiceRepository,
+    private final BillingLedger ledger;
+
+    public BillingService(BillingLedger ledger, InvoiceRepository invoiceRepository,
                           InvoiceLineRepository invoiceLineRepository,
                           PaymentRepository paymentRepository,
                           PatientRepository patientRepository,
                           EncounterRepository encounterRepository,
                           ServiceItemRepository serviceItemRepository,
                           TariffRepository tariffRepository,
-                          ClinicalOrderItemRepository clinicalOrderItemRepository,
-                          PrescriptionRepository prescriptionRepository,
-                          PrescriptionItemRepository prescriptionItemRepository,
-                          DrugRepository drugRepository,
                           InsuranceCardRepository insuranceCardRepository,
-                          AuditLogService auditLogService) {
+                          AuditLogService auditLogService,
+                          jakarta.validation.Validator validator) {
+        this.ledger = ledger;
+        this.validator = validator;
         this.invoiceRepository = invoiceRepository;
         this.invoiceLineRepository = invoiceLineRepository;
         this.paymentRepository = paymentRepository;
@@ -52,25 +52,45 @@ public class BillingService {
         this.encounterRepository = encounterRepository;
         this.serviceItemRepository = serviceItemRepository;
         this.tariffRepository = tariffRepository;
-        this.clinicalOrderItemRepository = clinicalOrderItemRepository;
-        this.prescriptionRepository = prescriptionRepository;
-        this.prescriptionItemRepository = prescriptionItemRepository;
-        this.drugRepository = drugRepository;
         this.insuranceCardRepository = insuranceCardRepository;
         this.auditLogService = auditLogService;
     }
 
     // ==================== TẠO HÓA ĐƠN ====================
     public InvoiceDetailResponse createInvoice(InvoiceCreateRequest req) {
-        Patient patient = patientRepository.findById(req.getPatientId())
-                .orElseThrow(() -> new RuntimeException("Patient not found"));
-
+        if (req == null || req.getPatientId() == null || req.getLines() == null || req.getLines().isEmpty()
+                || req.getLines().stream().anyMatch(l -> l == null || l.getServiceItemId() == null
+                        || l.getQuantity() == null || l.getQuantity() <= 0)) {
+            throw new AppException(400, "Thiếu bệnh nhân hoặc dòng hóa đơn không hợp lệ.");
+        }
         Encounter encounter = null;
         if (req.getEncounterId() != null) {
-            encounter = encounterRepository.findById(req.getEncounterId())
-                    .orElseThrow(() -> new RuntimeException("Encounter not found"));
+            encounter = lockVisit(req.getEncounterId());
+            if (!encounter.getPatient().getId().equals(req.getPatientId())
+                    || (req.getDiscount() != null && req.getDiscount().signum() != 0)) {
+                throw new AppException(409, "Thông tin thu không khớp lượt khám.");
+            }
+            var expected = ledger.outstanding(encounter.getId());
+            if (expected.size() != req.getLines().size() || !expected.stream().allMatch(x ->
+                    req.getLines().stream().anyMatch(l -> x.getSourceType().equals(l.getSourceType())
+                         && x.getSourceId().equals(l.getSourceId()) && x.getQuantity().equals(l.getQuantity())
+                         && x.getServiceItemId().equals(l.getServiceItemId())))) {
+                throw new AppException(409, "Hãy lập đủ và đúng các khoản chưa có hóa đơn.");
+            }
+        } else if (req.getLines().stream().anyMatch(l -> l.getSourceId()!=null || l.getSourceType()!=null)) {
+            throw new AppException(400, "Dòng chi phí của lượt khám cần có mã lượt khám.");
         }
+        return persistInvoice(req, encounter);
+    }
 
+    private Encounter lockVisit(Long id) {
+        return encounterRepository.lockForBilling(id)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy lượt khám."));
+    }
+
+    private InvoiceDetailResponse persistInvoice(InvoiceCreateRequest req, Encounter encounter) {
+        Patient patient = patientRepository.findById(req.getPatientId())
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy bệnh nhân."));
         Invoice invoice = new Invoice();
         invoice.setPatient(patient);
         invoice.setEncounter(encounter);
@@ -92,7 +112,10 @@ public class BillingService {
                 ? req.getPayerType()
                 : "CASH";
 
-        boolean isInsurance = "INSURANCE".equalsIgnoreCase(payerType);
+        if (!"CASH".equals(payerType) && !"INSURANCE".equals(payerType)) {
+            throw new AppException(400, "Loại giá không hợp lệ.");
+        }
+        boolean isInsurance = "INSURANCE".equals(payerType);
 
         InsuranceCard insuranceCard = null;
         BigDecimal coverageRate = BigDecimal.ZERO; // ví dụ: 0.8 = 80%
@@ -100,7 +123,7 @@ public class BillingService {
         if (isInsurance) {
             insuranceCard = findActiveInsuranceCardForPatient(patient);
             if (insuranceCard == null) {
-                throw new RuntimeException("No active insurance card for patient " + patient.getPatientCode());
+                throw new AppException(409, "Thẻ bảo hiểm không còn hiệu lực.");
             }
             // Nếu DB lưu 80.00 = 80% thì chia cho 100
             coverageRate = insuranceCard.getCoverageRate()
@@ -116,7 +139,7 @@ public class BillingService {
         if (req.getLines() != null) {
             for (InvoiceLineRequest lineReq : req.getLines()) {
                 ServiceItem serviceItem = serviceItemRepository.findById(lineReq.getServiceItemId())
-                        .orElseThrow(() -> new RuntimeException("Service item not found"));
+                        .orElseThrow(() -> new AppException(404, "Không tìm thấy dịch vụ."));
 
                 BigDecimal qty = BigDecimal.valueOf(lineReq.getQuantity());
 
@@ -137,14 +160,14 @@ public class BillingService {
                     BigDecimal priceService;
                     try {
                         priceService = findPriceFromTariff(serviceItem.getId(), "CASH");
-                    } catch (RuntimeException e) {
+                    } catch (AppException e) {
                         priceService = findPriceFromTariff(serviceItem.getId(), "INSURANCE");
                     }
 
                     // 2. Giá BHYT (INSURANCE) – nếu không có thì = giá dịch vụ
                     try {
                         insuranceBaseUnitPrice = findPriceFromTariff(serviceItem.getId(), "INSURANCE");
-                    } catch (RuntimeException e) {
+                    } catch (AppException e) {
                         insuranceBaseUnitPrice = priceService;
                     }
 
@@ -233,6 +256,7 @@ public class BillingService {
             net = BigDecimal.ZERO;
         }
         savedInvoice.setNetAmount(net);
+        if (net.signum() == 0) savedInvoice.setStatus("PAID");
 
         invoiceRepository.save(savedInvoice);
 
@@ -242,118 +266,19 @@ public class BillingService {
     // ==================== AUTO INVOICE THEO ENCOUNTER ====================
     public InvoiceDetailResponse createAutoInvoiceForEncounter(Long encounterId, AutoInvoiceRequest req) {
 
-        // 1. Lấy encounter & patient
-        Encounter encounter = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
-
-        if (encounter.getPatient() == null) {
-            throw new RuntimeException("Encounter has no patient");
+        if (req == null || Boolean.FALSE.equals(req.getIncludeConsult()) || Boolean.FALSE.equals(req.getIncludeDrugs())
+                || Boolean.FALSE.equals(req.getIncludeLabs()) || Boolean.FALSE.equals(req.getIncludeImaging())) {
+            throw new AppException(400, "Lập hóa đơn tập trung phải bao gồm toàn bộ chi phí.");
         }
+        Encounter encounter = lockVisit(encounterId);
+        var autoLines = ledger.outstanding(encounterId);
         Long patientId = encounter.getPatient().getId();
-
-        // 2. Đọc option
-        String payerType = (req.getPayerType() != null && !req.getPayerType().isBlank())
-                ? req.getPayerType()
-                : "CASH";
-
-        boolean includeConsult = req.getIncludeConsult() == null ? true : req.getIncludeConsult();
-        boolean includeLabs    = req.getIncludeLabs()    == null ? true : req.getIncludeLabs();
-        boolean includeImaging = req.getIncludeImaging() == null ? true : req.getIncludeImaging();
-        boolean includeDrugs   = req.getIncludeDrugs()   == null ? true : req.getIncludeDrugs();
-
-        java.util.List<InvoiceLineRequest> autoLines = new java.util.ArrayList<>();
-
-        // 3. Khám ngoại trú (CONSULT)
-        if (includeConsult) {
-            java.util.List<ServiceItem> consultItems =
-                    serviceItemRepository.findByServiceType("CONSULT");
-
-            if (!consultItems.isEmpty()) {
-                ServiceItem consultItem = consultItems.get(0);
-
-                boolean billed = invoiceLineRepository
-                        .existsBySourceTypeAndSourceId("CONSULT", encounterId);
-
-                if (!billed) {
-                    InvoiceLineRequest lineReq = new InvoiceLineRequest();
-                    lineReq.setServiceItemId(consultItem.getId());
-                    lineReq.setQuantity(1);
-                    lineReq.setSourceType("CONSULT");
-                    lineReq.setSourceId(encounterId);
-                    autoLines.add(lineReq);
-                }
-            }
-        }
-
-        // 4. Xét nghiệm & CĐHA từ clinical_order_item
-        if (includeLabs || includeImaging) {
-            java.util.List<ClinicalOrderItem> items =
-                    clinicalOrderItemRepository.findByClinicalOrder_Encounter_Id(encounterId);
-
-            for (ClinicalOrderItem item : items) {
-                String type = item.getItemType(); // LAB_TEST / IMG_PROC
-
-                if ("LAB_TEST".equalsIgnoreCase(type) && includeLabs) {
-                    boolean billed = invoiceLineRepository
-                            .existsBySourceTypeAndSourceId("LAB", item.getId());
-                    if (!billed) {
-                        InvoiceLineRequest lineReq = new InvoiceLineRequest();
-                        lineReq.setServiceItemId(item.getServiceItemId());
-                        lineReq.setQuantity(1);
-                        lineReq.setSourceType("LAB");
-                        lineReq.setSourceId(item.getId());
-                        autoLines.add(lineReq);
-                    }
-                }
-
-                if ("IMG_PROC".equalsIgnoreCase(type) && includeImaging) {
-                    boolean billed = invoiceLineRepository
-                            .existsBySourceTypeAndSourceId("IMG", item.getId());
-                    if (!billed) {
-                        InvoiceLineRequest lineReq = new InvoiceLineRequest();
-                        lineReq.setServiceItemId(item.getServiceItemId());
-                        lineReq.setQuantity(1);
-                        lineReq.setSourceType("IMG");
-                        lineReq.setSourceId(item.getId());
-                        autoLines.add(lineReq);
-                    }
-                }
-            }
-        }
-
-        // 5. Thuốc từ prescription_item
-        if (includeDrugs) {
-            java.util.List<Prescription> prescriptions =
-                    prescriptionRepository.findByEncounter_Id(encounterId);
-
-            for (Prescription pr : prescriptions) {
-                java.util.List<PrescriptionItem> pis =
-                        prescriptionItemRepository.findByPrescription_Id(pr.getId());
-
-                for (PrescriptionItem pi : pis) {
-                    boolean billed = invoiceLineRepository
-                            .existsBySourceTypeAndSourceId("DRUG", pi.getId());
-                    if (billed) continue;
-
-                    Drug drug = drugRepository.findById(pi.getDrug().getId())
-                            .orElseThrow(() -> new RuntimeException("Drug not found id=" + pi.getDrug().getId()));
-
-                    InvoiceLineRequest lineReq = new InvoiceLineRequest();
-                    lineReq.setServiceItemId(drug.getServiceItem().getId());
-                    lineReq.setQuantity(pi.getQuantity());
-                    lineReq.setSourceType("DRUG");
-                    lineReq.setSourceId(pi.getId());
-                    autoLines.add(lineReq);
-                }
-            }
-        }
-
-        // 6. Không có dịch vụ mới -> báo lỗi
+        String payerType = req.getPayerType();
         if (autoLines.isEmpty()) {
-            throw new RuntimeException("No unbilled services found for encounter " + encounterId);
+            throw new AppException(409, "Không còn dịch vụ cần lập hóa đơn.");
         }
 
-        // 7. Gọi createInvoice để tính tiền + dùng tariff
+        // Tính giá từ bảng giá đang hiệu lực.
         InvoiceCreateRequest createReq = new InvoiceCreateRequest();
         createReq.setPatientId(patientId);
         createReq.setEncounterId(encounterId);
@@ -361,13 +286,13 @@ public class BillingService {
         createReq.setDiscount(java.math.BigDecimal.ZERO);
         createReq.setLines(autoLines);
 
-        return createInvoice(createReq);
+        return persistInvoice(createReq, encounter);
     }
 
     // ==================== LẤY CHI TIẾT HÓA ĐƠN ====================
     public InvoiceDetailResponse getInvoiceDetail(Long invoiceId) {
         Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy hóa đơn."));
 
         InvoiceDetailResponse dto = new InvoiceDetailResponse();
         dto.setId(invoice.getId());
@@ -383,6 +308,8 @@ public class BillingService {
         dto.setCreatedAt(invoice.getCreatedAt());
         dto.setTotalInsuranceAmount(invoice.getTotalInsuranceAmount());
         dto.setTotalPatientAmount(invoice.getTotalPatientAmount());
+        dto.setTotalPatientCopayAmount(invoice.getTotalPatientCopayAmount());
+        dto.setTotalExtraChargeAmount(invoice.getTotalExtraChargeAmount());
 
         // Lines
         List<InvoiceLine> lines = invoiceLineRepository.findByInvoice_Id(invoice.getId());
@@ -410,37 +337,54 @@ public class BillingService {
 
     // ==================== THÊM THANH TOÁN ====================
     public InvoiceDetailResponse addPayment(Long invoiceId, PaymentCreateRequest req) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
-
-        Payment p = new Payment();
-        p.setInvoice(invoice);
-        p.setAmount(req.getAmount());
-        p.setMethod(req.getMethod());
-        p.setRefNumber(req.getRefNumber());
-        p.setPaidAt(LocalDateTime.now());
-
-        paymentRepository.save(p);
-
-        // Tính tổng tiền đã thanh toán
-        List<Payment> payments = paymentRepository.findByInvoice_Id(invoiceId);
-        BigDecimal paidTotal = payments.stream()
-                .map(Payment::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        // Cập nhật trạng thái hóa đơn
-        int cmp = paidTotal.compareTo(invoice.getNetAmount());
-        if (cmp >= 0) {
-            invoice.setStatus("PAID");
-        } else if (paidTotal.compareTo(BigDecimal.ZERO) > 0) {
-            invoice.setStatus("PARTIAL");
-        } else {
-            invoice.setStatus("DRAFT");
+        if (req == null) {
+            throw new AppException(400, "Thiếu dữ liệu thanh toán.");
+        }
+        var violations = validator.validate(req);
+        if (!violations.isEmpty()) {
+            throw new AppException(400, violations.iterator().next().getMessage());
+        }
+        Invoice invoice = lockInvoice(invoiceId);
+        if (invoice.getEncounter() != null) {
+            String state = ledger.visit(invoice.getEncounter().getId()).paymentStatus();
+            if (!"DRAFT".equals(state) && !"PARTIAL".equals(state)) {
+                throw new AppException(409, "Kiểm tra các khoản chưa lập hóa đơn và đối soát lượt khám trước khi thu.");
+            }
+        }
+        if (!"DRAFT".equals(invoice.getStatus()) && !"PARTIAL".equals(invoice.getStatus())) {
+            throw new AppException(409, "Hóa đơn đã đóng hoặc không còn được phép thu tiền.");
         }
 
-        invoiceRepository.save(invoice);
+        String reference = req.getRefNumber().strip().toUpperCase(java.util.Locale.ROOT);
+        if (paymentRepository.existsByRefNumber(reference)) {
+            throw new AppException(409, "Mã giao dịch đã được ghi nhận. Vui lòng đối soát.");
+        }
+        List<Payment> previous = paymentRepository.findByInvoice_Id(invoiceId);
+        BigDecimal paid = previous.stream().map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal remaining = invoice.getNetAmount().subtract(paid);
+        if (remaining.signum() <= 0 || previous.stream().anyMatch(p -> p.getAmount().signum() <= 0)) {
+            throw new AppException(409, "Hóa đơn không còn dư nợ hoặc cần đối soát.");
+        }
+        if (req.getAmount().compareTo(remaining) > 0) {
+            throw new AppException(409, "Số tiền vượt quá số dư còn phải thu.");
+        }
 
+        Payment payment = new Payment();
+        payment.setInvoice(invoice);
+        payment.setAmount(req.getAmount());
+        payment.setMethod(req.getMethod());
+        payment.setRefNumber(reference);
+        payment.setPaidAt(LocalDateTime.now());
+        // Unique index xử lý cả khi hai hóa đơn khác nhau dùng cùng mã.
+        paymentRepository.saveAndFlush(payment);
+        invoice.setStatus(req.getAmount().compareTo(remaining) == 0 ? "PAID" : "PARTIAL");
         return getInvoiceDetail(invoiceId);
+    }
+
+    private Invoice lockInvoice(Long invoiceId) {
+        return invoiceRepository.findByIdForUpdate(invoiceId)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy hóa đơn."));
     }
 
     // ==================== MAPPING HELPERS ====================
@@ -485,8 +429,7 @@ public class BillingService {
 
         List<Tariff> tariffs = tariffRepository.findActiveTariffs(serviceItemId, payerType, today);
         if (tariffs.isEmpty()) {
-            throw new RuntimeException("No active tariff for serviceItemId=" + serviceItemId
-                    + " payerType=" + payerType);
+            throw new AppException(409, "Chưa có bảng giá áp dụng cho dịch vụ.");
         }
 
         // đơn giản lấy tariff đầu tiên
@@ -528,10 +471,10 @@ public class BillingService {
     public BillingPreviewResponse getBillingPreview(Long encounterId) {
 
         Encounter encounter = encounterRepository.findById(encounterId)
-                .orElseThrow(() -> new RuntimeException("Encounter not found"));
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy lượt khám."));
 
         if (encounter.getPatient() == null) {
-            throw new RuntimeException("Encounter has no patient");
+            throw new AppException(409, "Lượt khám chưa có bệnh nhân.");
         }
 
         BillingPreviewResponse res = new BillingPreviewResponse();
@@ -540,161 +483,23 @@ public class BillingService {
         res.setPatientCode(encounter.getPatient().getPatientCode());
         res.setPatientName(encounter.getPatient().getFullName());
 
-        java.util.List<ServiceUsageItem> all = new java.util.ArrayList<>();
-
-        // ===== 1. DV khám (CONSULT) =====
-        java.util.List<ServiceItem> consultItems =
-                serviceItemRepository.findByServiceType("CONSULT");
-
-        if (!consultItems.isEmpty()) {
-            ServiceItem consultItem = consultItems.get(0);
-
-            java.util.List<InvoiceLine> lines =
-                    invoiceLineRepository.findBySourceTypeAndSourceId("CONSULT", encounterId);
-
-            ServiceUsageItem item = new ServiceUsageItem();
-            item.setGroup("CONSULT");
-            item.setSourceType("CONSULT");
-            item.setSourceId(encounterId);
-
-            item.setServiceItemId(consultItem.getId());
-            item.setServiceItemCode(consultItem.getCode());
-            item.setServiceItemName(consultItem.getName());
-
-            item.setDescription(consultItem.getName());
-            item.setQuantity(1);
-
-            boolean billed = !lines.isEmpty();
-            item.setBilled(billed);
-            item.setInvoiceId(billed ? lines.get(0).getInvoice().getId() : null);
-
-            all.add(item);
-        }
-
-        // ===== 2. XN + CĐHA từ clinical_order_item =====
-        java.util.List<ClinicalOrderItem> orderItems =
-                clinicalOrderItemRepository.findByClinicalOrder_Encounter_Id(encounterId);
-
-        for (ClinicalOrderItem coi : orderItems) {
-            String type = coi.getItemType(); // "LAB_TEST" hoặc "IMG_PROC"
-
-            String group;
-            String sourceType;
-            if ("LAB_TEST".equalsIgnoreCase(type)) {
-                group = "LAB";
-                sourceType = "LAB";
-            } else if ("IMG_PROC".equalsIgnoreCase(type)) {
-                group = "IMG";
-                sourceType = "IMG";
-            } else {
-                // loại khác thì bỏ qua trong preview billing
-                continue;
-            }
-
-            ServiceUsageItem item = new ServiceUsageItem();
-            item.setGroup(group);
-            item.setSourceType(sourceType);
-            item.setSourceId(coi.getId());
-
-            // lấy thông tin service item
-            if (coi.getServiceItemId() != null) {
-                ServiceItem si = serviceItemRepository.findById(coi.getServiceItemId())
-                        .orElse(null);
-                if (si != null) {
-                    item.setServiceItemId(si.getId());
-                    item.setServiceItemCode(si.getCode());
-                    item.setServiceItemName(si.getName());
-                    item.setDescription(si.getName());
-                } else {
-                    item.setDescription(group + " item #" + coi.getId());
-                }
-            } else {
-                item.setDescription(group + " item #" + coi.getId());
-            }
-
-            item.setQuantity(1); // 1 y lệnh = 1 lần thực hiện
-
-            // kiểm tra đã billing chưa
-            java.util.List<InvoiceLine> lines =
-                    invoiceLineRepository.findBySourceTypeAndSourceId(sourceType, coi.getId());
-
-            boolean billed = !lines.isEmpty();
-            item.setBilled(billed);
-            item.setInvoiceId(billed ? lines.get(0).getInvoice().getId() : null);
-
-            all.add(item);
-        }
-
-        // ===== 3. Thuốc từ prescription_item =====
-        java.util.List<Prescription> prescs =
-                prescriptionRepository.findByEncounter_Id(encounterId);
-
-        for (Prescription pr : prescs) {
-            java.util.List<PrescriptionItem> pis =
-                    prescriptionItemRepository.findByPrescription_Id(pr.getId());
-
-            for (PrescriptionItem pi : pis) {
-                ServiceUsageItem item = new ServiceUsageItem();
-                item.setGroup("DRUG");
-                item.setSourceType("DRUG");
-                item.setSourceId(pi.getId());
-
-                // lấy thông tin thuốc + service_item
-                Drug drug = drugRepository.findById(pi.getDrug().getId()).orElse(null);
-                if (drug != null) {
-                    item.setDescription(drug.getName());
-                    if (drug.getServiceItem() != null) {
-                        ServiceItem si = serviceItemRepository.findById(drug.getServiceItem().getId())
-                                .orElse(null);
-                        if (si != null) {
-                            item.setServiceItemId(si.getId());
-                            item.setServiceItemCode(si.getCode());
-                            item.setServiceItemName(si.getName());
-                        }
-                    }
-                } else {
-                    item.setDescription("Drug item #" + pi.getId());
-                }
-
-                item.setQuantity(pi.getQuantity());
-
-                java.util.List<InvoiceLine> lines =
-                        invoiceLineRepository.findBySourceTypeAndSourceId("DRUG", pi.getId());
-
-                boolean billed = !lines.isEmpty();
-                item.setBilled(billed);
-                item.setInvoiceId(billed ? lines.get(0).getInvoice().getId() : null);
-
-                all.add(item);
-            }
-        }
-
-        res.setServices(all);
+        res.setServices(ledger.preview(encounterId));
         return res;
     }
 
-    // Xóa hóa đơn (Chỉ cho phép xóa nếu chưa thanh toán)
+    // Giữ bản nháp đã hủy để đối soát.
     public void deleteInvoice(Long invoiceId) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new RuntimeException("Invoice not found"));
-
-        // Validate: Chỉ được xóa DRAFT
-        if (!"DRAFT".equals(invoice.getStatus())) {
-            throw new RuntimeException("Không thể xóa/tính lại hóa đơn đã phát sinh thanh toán!");
+        Invoice invoice = lockInvoice(invoiceId);
+        if (!"DRAFT".equals(invoice.getStatus()) || paymentRepository.existsByInvoice_Id(invoiceId)) {
+            throw new AppException(409, "Chỉ có thể xóa hóa đơn nháp chưa thu tiền.");
         }
-        List<InvoiceLine> lines = invoiceLineRepository.findByInvoice_Id(invoiceId);
-        invoiceLineRepository.deleteAll(lines);
-
-        // 2. Xóa lịch sử thanh toán (nếu có rác)
-        List<Payment> payments = paymentRepository.findByInvoice_Id(invoiceId);
-        paymentRepository.deleteAll(payments);
-        // Do CascadeType.ALL, xóa Invoice sẽ tự xóa InvoiceLine
+        invoice.setStatus("CANCELLED");
         auditLogService.log(
-                "DELETE",
+                "CANCEL",
                 "Invoice",
                 invoiceId,
-                "Xóa hóa đơn nháp. Tổng tiền: " + invoice.getTotalAmount()
+                "Hủy hóa đơn nháp. Tổng tiền: " + invoice.getTotalAmount()
         );
-        invoiceRepository.delete(invoice);
+        invoiceRepository.save(invoice);
     }
 }

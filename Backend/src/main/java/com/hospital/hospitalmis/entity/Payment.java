@@ -6,7 +6,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "payment")
+@Table(name = "payment", uniqueConstraints =
+        @UniqueConstraint(name = "uk_payment_ref_number", columnNames = "ref_number"))
 public class Payment {
 
     @Id
@@ -18,7 +19,7 @@ public class Payment {
     @JoinColumn(name = "invoice_id", nullable = false)
     private Invoice invoice;
 
-    @Column(name = "amount", nullable = false)
+    @Column(name = "amount", nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
     @Column(name = "method", nullable = false, length = 20)
