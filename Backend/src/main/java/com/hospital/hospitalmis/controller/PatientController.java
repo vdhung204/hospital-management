@@ -1,7 +1,11 @@
 package com.hospital.hospitalmis.controller;
 
+import com.hospital.hospitalmis.dto.patient.PatientCreateRequest;
 import com.hospital.hospitalmis.entity.Patient;
+import com.hospital.hospitalmis.service.PatientRegistrationService;
 import com.hospital.hospitalmis.service.PatientService;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -14,9 +18,14 @@ import java.util.List;
 public class PatientController {
 
     private final PatientService patientService;
+    private final PatientRegistrationService patientRegistrationService;
 
-    public PatientController(PatientService patientService) {
+    public PatientController(
+            PatientService patientService,
+            PatientRegistrationService patientRegistrationService) {
+
         this.patientService = patientService;
+        this.patientRegistrationService = patientRegistrationService;
     }
 
     @GetMapping
@@ -24,7 +33,7 @@ public class PatientController {
         return patientService.getAll();
     }
 
-    //@PreAuthorize("hasAnyRole('ADMIN','RECEPTIONIST','DOCTOR')")
+    // @PreAuthorize("hasAnyRole('ADMIN','RECEPTIONIST','DOCTOR')")
     @GetMapping("/{id}")
     public ResponseEntity<Patient> getById(@PathVariable Long id) {
         return patientService.getById(id)
@@ -33,9 +42,11 @@ public class PatientController {
     }
 
     @PostMapping
-    public ResponseEntity<Patient> create(@RequestBody Patient patient) {
-        Patient created = patientService.create(patient);
-        return ResponseEntity.ok(created);
+    public ResponseEntity<Patient> create(@RequestBody PatientCreateRequest request) {
+        Patient created = patientRegistrationService.createPatientWithAccount(request);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(created);
     }
 
     @PutMapping("/{id}")

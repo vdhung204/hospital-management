@@ -13,14 +13,14 @@ public class SecurityUtils {
         if (authentication != null && authentication.getPrincipal() instanceof CustomUserDetails) {
             return ((CustomUserDetails) authentication.getPrincipal()).getUserId();
         }
-        throw new RuntimeException("Unauthorized: User not found in context");
+        throw new AppException(401, "Bạn cần đăng nhập.");
     }
     public String getCurrentUsername() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof CustomUserDetails) {
             return ((CustomUserDetails) authentication.getPrincipal()).getUsername();
         }
-        throw new RuntimeException("Unauthorized: User not found in context");
+        throw new AppException(401, "Bạn cần đăng nhập.");
     }
 
     public Long getCurrentPatientId() {

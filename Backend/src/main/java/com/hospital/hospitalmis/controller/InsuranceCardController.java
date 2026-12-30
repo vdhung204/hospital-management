@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.controller;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import com.hospital.hospitalmis.dto.insurance.InsuranceCardDto;
 import com.hospital.hospitalmis.dto.insurance.InsuranceCardRequest;
 import com.hospital.hospitalmis.service.InsuranceCardService;
@@ -10,6 +12,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/patients/{patientId}/insurance-cards")
+@PreAuthorize("hasAnyRole('ADMIN', 'RECEPTIONIST')")
 public class InsuranceCardController {
 
     private final InsuranceCardService service;

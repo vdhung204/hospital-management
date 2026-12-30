@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.insurance.InsuranceCardDto;
 import com.hospital.hospitalmis.dto.insurance.InsuranceCardRequest;
 import com.hospital.hospitalmis.entity.InsuranceCard;
@@ -32,7 +34,7 @@ public class InsuranceCardService {
 
     public InsuranceCardDto addCard(Long patientId, InsuranceCardRequest req) {
         Patient patient = patientRepository.findById(patientId)
-                .orElseThrow(() -> new RuntimeException("Patient not found"));
+                .orElseThrow(() -> new AppException(404, "Patient not found"));
 
         if (Boolean.TRUE.equals(req.getIsPrimary())) {
             unsetPrimary(patientId);
@@ -47,7 +49,7 @@ public class InsuranceCardService {
 
     public InsuranceCardDto updateCard(Long id, InsuranceCardRequest req) {
         InsuranceCard card = insuranceCardRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Card not found"));
+                .orElseThrow(() -> new AppException(404, "Card not found"));
 
         if (Boolean.TRUE.equals(req.getIsPrimary()) && !Boolean.TRUE.equals(card.getPrimary())) {
             unsetPrimary(card.getPatient().getId());

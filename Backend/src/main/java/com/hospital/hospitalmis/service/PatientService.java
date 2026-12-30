@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.entity.Patient;
 import com.hospital.hospitalmis.entity.UserAccount;
 import com.hospital.hospitalmis.repository.PatientRepository;
@@ -49,7 +51,7 @@ public class PatientService {
                     p.setAddress(data.getAddress());
                     return patientRepository.save(p);
                 })
-                .orElseThrow(() -> new RuntimeException("Patient not found"));
+                .orElseThrow(() -> new AppException(404, "Patient not found"));
     }
 
     @Transactional
@@ -58,7 +60,7 @@ public class PatientService {
         //1.Xóa mềm bệnh nhân
         Patient patient = patientRepository
                 .findByIdAndIsDeletedFalse(id)
-                .orElseThrow(()-> new RuntimeException("Patient not found"));
+                .orElseThrow(()-> new AppException(404, "Patient not found"));
         patient.setIsDeleted(true);
         patientRepository.save(patient);
 
@@ -66,6 +68,8 @@ public class PatientService {
         List<UserAccount> userAccounts = userAccountRepository.findByPatientId(id);
         for(UserAccount u : userAccounts){
             u.setIsActive(false);
+            u.setActivationPending(false);
+            userAccountRepository.revokeAllSessions(u.getId());
         }
         userAccountRepository.saveAll(userAccounts);
     }

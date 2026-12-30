@@ -4,6 +4,11 @@ import java.time.LocalDate;
 
 public class StaffRegisterRequest {
 
+    // Các cột UNIQUE cho phép nhiều NULL, nhưng không cho phép nhiều chuỗi rỗng.
+    private static String optionalText(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
     // thông tin tài khoản
     private String username;
     private String password;
@@ -40,13 +45,13 @@ public class StaffRegisterRequest {
     public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
 
     public String getPhone() { return phone; }
-    public void setPhone(String phone) { this.phone = phone; }
+    public void setPhone(String phone) { this.phone = optionalText(phone); }
 
     public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
+    public void setEmail(String email) { this.email = optionalText(email); }
 
     public String getIdNumber() { return idNumber; }
-    public void setIdNumber(String idNumber) { this.idNumber = idNumber; }
+    public void setIdNumber(String idNumber) { this.idNumber = optionalText(idNumber); }
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }

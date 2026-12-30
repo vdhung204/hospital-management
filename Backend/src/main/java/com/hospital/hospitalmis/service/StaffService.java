@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.auth.StaffRegisterRequest;
 import com.hospital.hospitalmis.dto.master.DoctorDto;
 import com.hospital.hospitalmis.dto.master.StaffResponse;
@@ -24,42 +26,51 @@ public class StaffService {
     private final UserAccountRepository userAccountRepository;
     private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PasswordPolicyService passwordPolicyService;
 
     public StaffService(StaffRepository staffRepository,
                         RoleRepository roleRepository,
                         PasswordEncoder passwordEncoder,
                         UserAccountRepository userAccountRepository,
-                        DepartmentRepository departmentRepository) {
+                        DepartmentRepository departmentRepository,
+                    PasswordPolicyService passwordPolicyService) {
         this.staffRepository = staffRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.userAccountRepository = userAccountRepository;
         this.departmentRepository = departmentRepository;
+        this.passwordPolicyService = passwordPolicyService;
     }
     // ... imports
 
     // 1. Cập nhật nhân viên
     public StaffResponse updateStaff(Long id, StaffRegisterRequest req) {
         Staff staff = staffRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Staff not found"));
+                .orElseThrow(() -> new AppException(404, "Staff not found"));
         UserAccount user = staff.getUser();
 
         // --- Cập nhật thông tin User Account ---
         // Chỉ đổi pass nếu req có gửi lên (khác null/empty)
-        if (req.getPassword() != null && !req.getPassword().isBlank()) {
+        boolean changePassword = req.getPassword() != null && !req.getPassword().isBlank();
+        boolean changeRole = !staff.getStaffType().equals(req.getStaffType());
+        if (changePassword) {
+            passwordPolicyService.validate(req.getPassword());
             user.setPasswordHash(passwordEncoder.encode(req.getPassword()));
         }
 
         // Cập nhật Role (nếu thay đổi staffType)
-        if (!staff.getStaffType().equals(req.getStaffType())) {
+        if (changeRole) {
             // Xóa role cũ
             user.getRoles().clear();
             // Thêm role mới
             Role newRole = roleRepository.findByCode(req.getStaffType())
-                    .orElseThrow(() -> new RuntimeException("Role not found: " + req.getStaffType()));
+                    .orElseThrow(() -> new AppException(400, "Role not found: " + req.getStaffType()));
             user.getRoles().add(newRole);
         }
         userAccountRepository.save(user);
+        if (changePassword || changeRole) {
+            userAccountRepository.revokeAllSessions(user.getId());
+        }
 
         // --- Cập nhật thông tin Staff ---
         staff.setFullName(req.getFullName());
@@ -67,7 +78,8 @@ public class StaffService {
         staff.setDateOfBirth(req.getDateOfBirth());
         staff.setPhone(req.getPhone());
         staff.setEmail(req.getEmail());
-        staff.setIdNumber(req.getIdNumber());
+        // Form sửa nhân viên không hiển thị CCCD.
+        if (req.getIdNumber() != null) staff.setIdNumber(req.getIdNumber());
         staff.setAddress(req.getAddress());
         staff.setStaffType(req.getStaffType());
         staff.setPosition(req.getPosition());
@@ -75,7 +87,7 @@ public class StaffService {
 
         if (req.getDepartmentId() != null) {
             Department dept = departmentRepository.findById(req.getDepartmentId())
-                    .orElseThrow(() -> new RuntimeException("Department not found"));
+                    .orElseThrow(() -> new AppException(404, "Department not found"));
             staff.setDepartment(dept);
         } else {
             staff.setDepartment(null);
@@ -88,11 +100,12 @@ public class StaffService {
     // 2. Xóa mềm (Deactivate)
     public void deleteStaff(Long id) {
         Staff staff = staffRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Staff not found"));
+                .orElseThrow(() -> new AppException(404, "Staff not found"));
 
         staff.setIsActive(false);
         if (staff.getUser() != null) {
             staff.getUser().setIsActive(false);
+            userAccountRepository.revokeAllSessions(staff.getUser().getId());
             userAccountRepository.save(staff.getUser());
         }
 
@@ -127,7 +140,7 @@ public class StaffService {
 
     public void toggleStaffStatus(Long id) {
         Staff staff = staffRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Staff not found"));
+                .orElseThrow(() -> new AppException(404, "Staff not found"));
 
         // Đảo ngược trạng thái hiện tại
         boolean newStatus = !staff.getIsActive();
@@ -136,6 +149,9 @@ public class StaffService {
         // Cập nhật luôn tài khoản User liên quan
         if (staff.getUser() != null) {
             staff.getUser().setIsActive(newStatus);
+            if (!newStatus) {
+                userAccountRepository.revokeAllSessions(staff.getUser().getId());
+            }
             userAccountRepository.save(staff.getUser());
         }
 

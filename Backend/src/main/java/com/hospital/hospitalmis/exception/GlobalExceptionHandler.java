@@ -27,15 +27,42 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(403).body(error);
     }
 
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<ErrorResponse> handleRuntimeException(RuntimeException ex) {
-        ErrorResponse error = new ErrorResponse(500, ex.getMessage());
-        return ResponseEntity.status(500).body(error);
+    @ExceptionHandler(org.springframework.web.bind.MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> invalidRequest(
+            org.springframework.web.bind.MethodArgumentNotValidException ex) {
+        var field = ex.getBindingResult().getFieldError();
+        return error(400, field == null ? "Dữ liệu không hợp lệ." : field.getDefaultMessage());
+    }
+
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<ErrorResponse> malformedRequest(Exception ex) {
+        return error(400, "Dữ liệu hoặc tham số không đúng định dạng.");
+    }
+
+    @ExceptionHandler(org.springframework.security.core.AuthenticationException.class)
+    public ResponseEntity<ErrorResponse> unauthenticated(Exception ex) {
+        return error(401, "Bạn cần đăng nhập.");
+    }
+
+    @ExceptionHandler({org.springframework.dao.DataIntegrityViolationException.class,
+            org.springframework.dao.ConcurrencyFailureException.class})
+    public ResponseEntity<ErrorResponse> conflict(Exception ex) {
+        return error(409, "Dữ liệu bị trùng hoặc đã thay đổi. Hãy kiểm tra lại trước khi tiếp tục.");
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleUnwantedException(Exception ex) {
-        ErrorResponse error = new ErrorResponse(500, "Lỗi hệ thống không xác định");
-        return ResponseEntity.status(500).body(error);
+    public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse web && web.getStatusCode().is4xxClientError()) {
+            int status = web.getStatusCode().value();
+            return ResponseEntity.status(status).headers(web.getHeaders())
+                    .body(new ErrorResponse(status, "Yêu cầu không hợp lệ hoặc không được hỗ trợ."));
+        }
+        org.slf4j.LoggerFactory.getLogger(getClass()).error("Lỗi xử lý yêu cầu", ex);
+        return error(500, "Lỗi hệ thống. Vui lòng thử lại sau.");
+    }
+
+    private ResponseEntity<ErrorResponse> error(int status, String message) {
+        return ResponseEntity.status(status).body(new ErrorResponse(status, message));
     }
 }

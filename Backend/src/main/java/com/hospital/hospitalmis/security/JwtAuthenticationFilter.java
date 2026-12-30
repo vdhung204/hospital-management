@@ -7,7 +7,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
+import io.jsonwebtoken.JwtException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -35,37 +36,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
 
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        String token = null;
-        String username = null;
-
-        if (StringUtils.hasText(header) && header.startsWith("Bearer ")) {
-            token = header.substring(7);
+        if (StringUtils.hasText(header) && header.startsWith("Bearer ")
+                && SecurityContextHolder.getContext().getAuthentication() == null) {
             try {
-                username = jwtUtil.getUsernameFromToken(token);
-            } catch (Exception ex) {
-                // token invalid -> bỏ qua, để request tiếp như anonymous
-            }
-        }
-
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-
-            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-
-            //Kiểm tra trạng thái tài khoản
-            if(userDetails.isAccountNonExpired()
-            && userDetails.isAccountNonLocked()
-            && userDetails.isEnabled()
-            && userDetails.isCredentialsNonExpired()){
-                UsernamePasswordAuthenticationToken auth =
-                    new UsernamePasswordAuthenticationToken(
-                            userDetails,
-                            null,
-                            userDetails.getAuthorities()
-                    );
-
-                auth.setDetails(new WebAuthenticationDetailsSource()
-                .buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                var claims = jwtUtil.validateToken(header.substring(7)).getBody();
+                String username = claims.getSubject();
+                Long id = claims.get("userId", Long.class);
+                Long version = claims.get("tokenVersion", Long.class);
+                if (StringUtils.hasText(username) && id != null && version != null
+                        && userDetailsService.loadUserByUsername(username) instanceof CustomUserDetails user
+                        && id.equals(user.getUserId())
+                        && version.longValue() == user.getTokenVersion()
+                        && user.isAccountNonExpired() && user.isAccountNonLocked()
+                        && user.isEnabled() && user.isCredentialsNonExpired()) {
+                    var auth = new UsernamePasswordAuthenticationToken(
+                            user, null, user.getAuthorities());
+                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                }
+            } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ex) {
+                // Giữ request ở trạng thái chưa xác thực.
             }
         }
 

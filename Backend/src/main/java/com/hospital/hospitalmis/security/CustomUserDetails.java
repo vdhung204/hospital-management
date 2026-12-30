@@ -49,6 +49,7 @@ public class CustomUserDetails implements UserDetails {
     }
 
     // helper
+    public long getTokenVersion() { return user.getTokenVersion(); }
     public Long getUserId()    { return user.getId(); }
     public Long getPatientId() { return user.getPatientId(); }
 }
