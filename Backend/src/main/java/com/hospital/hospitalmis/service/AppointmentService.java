@@ -26,7 +26,7 @@ public interface AppointmentService {
     AppointmentDetailDto cancel(Long id);
 
     AppointmentDetailDto markDone(Long id);  // DONE theo status trong DB
-    AppointmentDetailDto createForPatientByDoctor(Long patientId, Long doctorId, LocalDateTime scheduledAt);
+    AppointmentDetailDto createForPatientByDoctor(Long patientId, Long doctorId, Long departmentId, LocalDateTime scheduledAt);
 
     Long checkIn(Long id);
 

@@ -14,4 +14,8 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
     // Tìm theo ID và chưa xóa
     Optional<Department> findByIdAndIsDeletedFalse(Long id);
     boolean existsByCode(String code);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select x from Department x where x.id = :id and x.isDeleted = false")
+    Optional<Department> lockActiveDepartment(@org.springframework.data.repository.query.Param("id") Long id);
 }

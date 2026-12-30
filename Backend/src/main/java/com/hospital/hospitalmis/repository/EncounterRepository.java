@@ -2,6 +2,8 @@ package com.hospital.hospitalmis.repository;
 
 import com.hospital.hospitalmis.entity.Encounter;
 import com.hospital.hospitalmis.entity.Staff;
+
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,10 +13,16 @@ import java.util.List;
 import java.util.Optional;
 
 public interface EncounterRepository extends JpaRepository<Encounter, Long> {
+        @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+        @Query("select e from Encounter e where e.id = :id")
+        Optional<Encounter> lockForBilling(@Param("id") Long id);
+
+        boolean existsByAppointment_Id(Long appointmentId);
+
         // 1. Hàm tìm số thứ tự lớn nhất trong ngày của khoa để +1
         @Query("SELECT MAX(e.queueNumber) FROM Encounter e " +
                         "WHERE e.department.id = :deptId " +
-                        "AND e.visitDate BETWEEN :startOfDay AND :endOfDay")
+                        "AND e.visitDate >= :startOfDay AND e.visitDate < :endOfDay")
         Integer findMaxQueueNumber(@Param("deptId") Long deptId,
                         @Param("startOfDay") LocalDateTime start,
                         @Param("endOfDay") LocalDateTime end);
@@ -23,6 +31,7 @@ public interface EncounterRepository extends JpaRepository<Encounter, Long> {
         List<Encounter> findByIsDeletedFalse();
 
         Optional<Encounter> findByIdAndIsDeletedFalse(Long id);
+
         // Lấy lịch sử khám theo bệnh nhân
         List<Encounter> findByPatient_Id(Long patientId);
 
@@ -47,7 +56,9 @@ public interface EncounterRepository extends JpaRepository<Encounter, Long> {
 
         long countByStatus(String inProgress);
 
-        List<Encounter> findByPatientIdOrderByVisitDateDesc(Long patientId);
+        @EntityGraph(attributePaths = { "patient", "department", "doctor" })
+        List<Encounter> findByPatient_IdAndIsDeletedFalseOrderByVisitDateDesc(
+                        Long patientId);
 
         @Query("SELECT e FROM Encounter e " +
                         "WHERE (:keyword IS NULL OR :keyword = '' OR " +
@@ -71,15 +82,15 @@ public interface EncounterRepository extends JpaRepository<Encounter, Long> {
         Optional<Encounter> findByIdAndPatient_IdAndIsDeletedFalse(
                         Long encounterId,
                         Long patientId);
+
         Optional<Encounter> findByIdAndDoctorIdAndIsDeletedFalse(
                         Long encounterId,
                         Long doctorId);
+
         List<Encounter> findByPatient_IdAndIsDeletedFalse(
-        Long patientId
-        );
+                        Long patientId);
 
         List<Encounter> findByPatient_IdAndDoctorIdAndIsDeletedFalse(
-                Long patientId,
-                Long doctorId
-        );
+                        Long patientId,
+                        Long doctorId);
 }

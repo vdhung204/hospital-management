@@ -6,7 +6,7 @@ public class AppointmentRequest {
 
     private Long patientId;
     private Long departmentId;
-    private Long doctorId;           // optional
+    private Long doctorId;
     private LocalDateTime scheduledAt;
 
     public Long getPatientId() { return patientId; }

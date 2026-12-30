@@ -16,6 +16,7 @@ public class EncounterResponse {
     private String departmentName;
 
     private Long doctorId;
+    private String doctorName;
     private String encounterType;
     private LocalDateTime visitDate;
     private String status;
@@ -26,39 +27,98 @@ public class EncounterResponse {
     private String bloodPressure;
     private Double temperature;
     private int pulse;
+
     // getters/setters
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
+    public Long getId() {
+        return id;
+    }
 
-    public Long getPatientId() { return patientId; }
-    public void setPatientId(Long patientId) { this.patientId = patientId; }
+    public void setId(Long id) {
+        this.id = id;
+    }
 
-    public String getPatientCode() { return patientCode; }
-    public void setPatientCode(String patientCode) { this.patientCode = patientCode; }
+    public Long getPatientId() {
+        return patientId;
+    }
 
-    public String getPatientName() { return patientName; }
-    public void setPatientName(String patientName) { this.patientName = patientName; }
+    public void setPatientId(Long patientId) {
+        this.patientId = patientId;
+    }
 
-    public Long getDepartmentId() { return departmentId; }
-    public void setDepartmentId(Long departmentId) { this.departmentId = departmentId; }
+    public String getPatientCode() {
+        return patientCode;
+    }
 
-    public String getDepartmentName() { return departmentName; }
-    public void setDepartmentName(String departmentName) { this.departmentName = departmentName; }
+    public void setPatientCode(String patientCode) {
+        this.patientCode = patientCode;
+    }
 
-    public Long getDoctorId() { return doctorId; }
-    public void setDoctorId(Long doctorId) { this.doctorId = doctorId; }
+    public String getPatientName() {
+        return patientName;
+    }
 
-    public String getEncounterType() { return encounterType; }
-    public void setEncounterType(String encounterType) { this.encounterType = encounterType; }
+    public void setPatientName(String patientName) {
+        this.patientName = patientName;
+    }
 
-    public LocalDateTime getVisitDate() { return visitDate; }
-    public void setVisitDate(LocalDateTime visitDate) { this.visitDate = visitDate; }
+    public Long getDepartmentId() {
+        return departmentId;
+    }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public void setDepartmentId(Long departmentId) {
+        this.departmentId = departmentId;
+    }
+
+    public String getDepartmentName() {
+        return departmentName;
+    }
+
+    public void setDepartmentName(String departmentName) {
+        this.departmentName = departmentName;
+    }
+
+    public Long getDoctorId() {
+        return doctorId;
+    }
+
+    public void setDoctorId(Long doctorId) {
+        this.doctorId = doctorId;
+    }
+
+    public String getEncounterType() {
+        return encounterType;
+    }
+
+    public void setEncounterType(String encounterType) {
+        this.encounterType = encounterType;
+    }
+
+    public LocalDateTime getVisitDate() {
+        return visitDate;
+    }
+
+    public void setVisitDate(LocalDateTime visitDate) {
+        this.visitDate = visitDate;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
 
     public Integer getQueueNumber() {
         return queueNumber;
+    }
+
+    public String getDoctorName() {
+        return doctorName;
+    }
+
+    public void setDoctorName(String doctorName) {
+        this.doctorName = doctorName;
     }
 
     public void setQueueNumber(Integer queueNumber) {

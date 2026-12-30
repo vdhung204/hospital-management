@@ -7,8 +7,18 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Appointment a where a.id = :id")
+    Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Appointment> findByIdAndPatient_Id(Long id, Long patientId);
+
     // Thay thế hàm search cũ bằng @Query này:
     @Query("SELECT a FROM Appointment a WHERE " +
             "(:patientId IS NULL OR a.patient.id = :patientId) AND " +
@@ -34,4 +44,19 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
             LocalDateTime end,
             String status
     );
+
+    @Query("""
+        select count(a) from Appointment a
+        where a.status <> 'CANCELLED' and a.scheduledAt > :start and a.scheduledAt < :end
+          and (a.doctor.id = :doctor or a.patient.id = :patient)
+        """)
+    long countConflicts(@Param("doctor") Long doctorId, @Param("patient") Long patientId,
+                        @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Query("""
+        select count(a) > 0 from Appointment a where a.patient.id = :patient
+          and a.status <> 'CANCELLED' and a.scheduledAt >= :start and a.scheduledAt < :end
+        """)
+    boolean hasPatientBooking(@Param("patient") Long patientId,
+                              @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 }

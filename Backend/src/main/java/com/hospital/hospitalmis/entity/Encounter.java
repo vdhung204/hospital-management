@@ -21,18 +21,25 @@ public class Encounter {
     @JoinColumn(name = "department_id")
     private Department department;
 
-    // Tạm thời dùng Long cho doctor_id, sau map sang Staff sau
     @Column(name = "doctor_id")
     private Long doctorId;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "doctor_id", insertable = false, updatable = false)
+    private Staff doctor;
+
+    public Staff getDoctor() {
+        return doctor;
+    }
+
     @Column(name = "encounter_type", length = 20)
-    private String encounterType;   // OPD, IPD,...
+    private String encounterType; // OPD, IPD,...
 
     @Column(name = "visit_date", nullable = false)
     private LocalDateTime visitDate;
 
     @Column(name = "status", length = 20)
-    private String status;          // OPEN, COMPLETED,...
+    private String status; // OPEN, COMPLETED,...
 
     @Column(name = "queue_number")
     private Integer queueNumber;
@@ -45,36 +52,72 @@ public class Encounter {
     private Double weight;
     private Double temperature;
 
-    @Column(name = "blood_pressure",nullable = true)
+    @Column(name = "blood_pressure", nullable = true)
     private String bloodPressure;
-    @Column(name = "pulse",nullable = true)
+    @Column(name = "pulse", nullable = true)
     private Integer pulse;
 
     // Link với Appointment
     @OneToOne
     @JoinColumn(name = "appointment_id")
     private Appointment appointment;
+
     // getters/setters
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
+    public Long getId() {
+        return id;
+    }
 
-    public Patient getPatient() { return patient; }
-    public void setPatient(Patient patient) { this.patient = patient; }
+    public void setId(Long id) {
+        this.id = id;
+    }
 
-    public Department getDepartment() { return department; }
-    public void setDepartment(Department department) { this.department = department; }
+    public Patient getPatient() {
+        return patient;
+    }
 
-    public Long getDoctorId() { return doctorId; }
-    public void setDoctorId(Long doctorId) { this.doctorId = doctorId; }
+    public void setPatient(Patient patient) {
+        this.patient = patient;
+    }
 
-    public String getEncounterType() { return encounterType; }
-    public void setEncounterType(String encounterType) { this.encounterType = encounterType; }
+    public Department getDepartment() {
+        return department;
+    }
 
-    public LocalDateTime getVisitDate() { return visitDate; }
-    public void setVisitDate(LocalDateTime visitDate) { this.visitDate = visitDate; }
+    public void setDepartment(Department department) {
+        this.department = department;
+    }
 
-    public String getStatus() { return status; }
-    public void setStatus(String status) { this.status = status; }
+    public Long getDoctorId() {
+        return doctorId;
+    }
+
+    public void setDoctorId(Long doctorId) {
+        this.doctorId = doctorId;
+    }
+
+    public String getEncounterType() {
+        return encounterType;
+    }
+
+    public void setEncounterType(String encounterType) {
+        this.encounterType = encounterType;
+    }
+
+    public LocalDateTime getVisitDate() {
+        return visitDate;
+    }
+
+    public void setVisitDate(LocalDateTime visitDate) {
+        this.visitDate = visitDate;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
 
     public Integer getQueueNumber() {
         return queueNumber;

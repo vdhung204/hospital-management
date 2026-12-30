@@ -3,11 +3,12 @@ package com.hospital.hospitalmis.service.impl;
 import com.hospital.hospitalmis.dto.account.ChangePasswordRequest;
 import com.hospital.hospitalmis.dto.account.PatientProfileUpdateRequest;
 import com.hospital.hospitalmis.dto.auth.CurrentUserResponse;
+import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.entity.Patient;
 import com.hospital.hospitalmis.entity.UserAccount;
 import com.hospital.hospitalmis.repository.PatientRepository;
 import com.hospital.hospitalmis.repository.UserAccountRepository;
-import com.hospital.hospitalmis.service.AuthService;
+import com.hospital.hospitalmis.service.PasswordPolicyService;
 import com.hospital.hospitalmis.security.SecurityUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,18 +22,18 @@ public class PatientPortalServiceImpl {
     private final PatientRepository patientRepository;
     private final PasswordEncoder passwordEncoder;
     private final SecurityUtils securityUtils;
-    private final AuthService authService; // Tái sử dụng logic lấy profile có sẵn
+    private final PasswordPolicyService passwordPolicyService;
 
     public PatientPortalServiceImpl(UserAccountRepository userAccountRepository,
-                                    PatientRepository patientRepository,
-                                    PasswordEncoder passwordEncoder,
-                                    SecurityUtils securityUtils,
-                                    AuthService authService) {
+            PatientRepository patientRepository,
+            PasswordEncoder passwordEncoder,
+            SecurityUtils securityUtils,
+            PasswordPolicyService passwordPolicyService) {
         this.userAccountRepository = userAccountRepository;
         this.patientRepository = patientRepository;
         this.passwordEncoder = passwordEncoder;
         this.securityUtils = securityUtils;
-        this.authService = authService;
+        this.passwordPolicyService = passwordPolicyService;
     }
 
     /**
@@ -41,22 +42,40 @@ public class PatientPortalServiceImpl {
     public void changePassword(ChangePasswordRequest req) {
         // 1. Lấy User hiện tại
         Long userId = securityUtils.getCurrentUserId();
-        UserAccount user = userAccountRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
 
-        // 2. Kiểm tra mật khẩu cũ
-        if (!passwordEncoder.matches(req.getOldPassword(), user.getPasswordHash())) {
-            throw new RuntimeException("Mật khẩu cũ không chính xác");
+        UserAccount user = userAccountRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new AppException(
+                        404, "Không tìm thấy tài khoản!"));
+
+        if (req.getOldPassword() == null
+                || req.getOldPassword().isBlank()
+                || !passwordEncoder.matches(
+                        req.getOldPassword(),
+                        user.getPasswordHash())) {
+
+            throw new AppException(
+                    400, "Mật khẩu cũ không chính xác");
         }
-
+        // validate mat khau moi
+        passwordPolicyService.validate(req.getNewPassword());
         // 3. Kiểm tra confirm password
         if (!req.getNewPassword().equals(req.getConfirmPassword())) {
-            throw new RuntimeException("Mật khẩu xác nhận không khớp");
+            throw new AppException(400, "Mật khẩu xác nhận không khớp");
         }
 
+        // mat khau moi phai khac mat khau cu
+        if (passwordEncoder.matches(
+                req.getNewPassword(),
+                user.getPasswordHash())) {
+
+            throw new AppException(
+                    400,
+                    "Mật khẩu mới phải khác mật khẩu hiện tại!");
+        }
         // 4. Lưu mật khẩu mới
         user.setPasswordHash(passwordEncoder.encode(req.getNewPassword()));
         userAccountRepository.save(user);
+        userAccountRepository.revokeAllSessions(userId);
     }
 
     /**
@@ -66,30 +85,38 @@ public class PatientPortalServiceImpl {
         // 1. Lấy User hiện tại để tìm PatientId
         Long userId = securityUtils.getCurrentUserId();
         UserAccount user = userAccountRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new AppException(404, "User not found"));
 
         if (user.getPatientId() == null) {
-            throw new RuntimeException("Tài khoản này không liên kết với hồ sơ bệnh nhân");
+            throw new AppException(403, "Không có quyền truy cập hồ sơ này.");
         }
 
         // 2. Lấy Patient Entity
         Patient patient = patientRepository.findById(user.getPatientId())
-                .orElseThrow(() -> new RuntimeException("Patient profile not found"));
+                .orElseThrow(() -> new AppException(404, "Patient profile not found"));
 
         // 3. Update dữ liệu (tham chiếu các trường từ PatientService.update )
-        if (req.getFullName() != null) patient.setFullName(req.getFullName());
-        if (req.getPhone() != null) patient.setPhone(req.getPhone());
-        if (req.getAddress() != null) patient.setAddress(req.getAddress());
-        if (req.getDateOfBirth() != null) patient.setDateOfBirth(req.getDateOfBirth());
-        if (req.getGender() != null) patient.setGender(req.getGender());
-        if (req.getIdNumber() != null) patient.setIdNumber(req.getIdNumber());
+        if (req.getFullName() != null)
+            patient.setFullName(req.getFullName());
+        if (req.getPhone() != null)
+            patient.setPhone(req.getPhone());
+        if (req.getAddress() != null)
+            patient.setAddress(req.getAddress());
+        if (req.getDateOfBirth() != null)
+            patient.setDateOfBirth(req.getDateOfBirth());
+        if (req.getGender() != null)
+            patient.setGender(req.getGender());
+        if (req.getIdNumber() != null)
+            patient.setIdNumber(req.getIdNumber());
 
         // Lưu xuống DB
         patientRepository.save(patient);
 
         // 4. Trả về Profile mới nhất (Tận dụng logic mapping của AuthService )
-        // Chúng ta cần mock một CustomUserDetails hoặc sửa AuthService để public hàm mapping riêng
-        // Ở đây tôi gọi hàm getById để lấy lại entity và tự map đơn giản hoặc gọi AuthService nếu có thể
+        // Chúng ta cần mock một CustomUserDetails hoặc sửa AuthService để public hàm
+        // mapping riêng
+        // Ở đây tôi gọi hàm getById để lấy lại entity và tự map đơn giản hoặc gọi
+        // AuthService nếu có thể
         return convertPatientToProfile(user, patient);
     }
 
