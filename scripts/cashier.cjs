@@ -1,0 +1,80 @@
+const webOrigin = process.env.HOSPITAL_CORS_ORIGINS || 'http://localhost:5173';
+const apiOrigin = process.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
+const { chromium } = require('playwright-core');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const browser = await chromium.launch({channel: 'chrome', headless: true});
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    page.on('dialog', dialog => dialog.accept());
+    page.on('pageerror', error => console.error(error.message));
+    await page.goto(webOrigin+'/login');
+    await page.locator('form input').first().fill('cashier_test');
+    await page.locator('form input').nth(1).fill('test-receptionist-25');
+    await page.locator('form button[type=submit]').click();
+    await page.waitForURL('**/dashboard');
+    await page.goto(webOrigin+'/reception/billing');
+    const api=apiOrigin;
+    const login = await page.request.post(api+'/auth/login',{data:{username:'pharma_test',password:'test-receptionist-25'}});
+    assert.equal(login.status(),200);
+    const headers={Authorization:'Bearer '+(await login.json()).accessToken};
+    const dispense=()=>page.request.post(api+'/dispenses',{headers,data:{prescriptionId:29, items:[{drugBatchId:29,quantity:2}]}});
+    const cleared=async()=> (await (await page.request.get(api+'/prescriptions/pending',{headers})).json()).find(p=>p.id===29)?.paymentCleared;
+    assert.equal(await cleared(),false);
+    assert.equal((await dispense()).status(),409);
+    const find=page.getByPlaceholder(/Tên, mã bệnh nhân/);
+    await find.fill('P25');
+    const searched=page.waitForResponse(r=>r.url().includes('/billing/encounters?keyword=P25'));
+    await page.getByRole('button',{name:'Tìm kiếm'}).click();
+    assert.equal((await searched).status(),200);
+    await page.getByRole('button',{name:/Test Patient.*P25/}).click();
+    const creating=page.waitForResponse(r=>r.url().endsWith('/encounters/25/invoices/auto')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:/Lập hóa đơn/}).click();
+    const response=await creating;
+    assert.equal(response.status(),200);
+    const bill=await response.json();
+    assert.equal(bill.netAmount,100);
+    assert.equal(bill.lines.length,2);
+    const amount = page.locator('input[step="0.01"]');
+    const submit = page.getByRole('button', {name: 'Xác nhận Thu tiền'});
+    const postPayment = async () => {
+      const response = page.waitForResponse(r => r.url().endsWith('/invoices/'+bill.id+'/payments')
+          && r.request().method() === 'POST');
+      await submit.click();
+      const result = await response;
+      assert.equal(result.status(),200);
+      return result.json();
+    };
+    await amount.fill('40');
+    const first = await postPayment();
+    assert.equal(first.status,'PARTIAL');
+    assert.ok(first.payments[0].refNumber);
+    await page.waitForFunction(() => document.querySelector('input[step="0.01"]')?.value === '60');
+    assert.equal((await dispense()).status(),409);
+    console.log('PASS cash payment 40, balance 60');
+    await page.locator('select').last().selectOption('TRANSFER');
+    await page.getByLabel('Mã giao dịch').fill('Bank-test-25');
+    const last = await postPayment();
+    assert.equal(last.status,'PAID');
+    assert.equal(last.payments.length,2);
+    assert.ok(last.payments.some(p => p.refNumber === 'BANK-TEST-25'));
+    await page.locator('section span:visible').filter({hasText:/^Đã thanh toán đủ$/}).first().waitFor();
+    await page.getByRole('button',{name:/In biên lai/}).first().click();
+    await page.getByRole('heading',{name:/Biên lai thu tiền/}).waitFor();
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.getByRole('button',{name:'In hóa đơn'}).click();
+    const pdf=await page.pdf({format:'A4'});
+    assert.ok(pdf.length>1000);
+    await page.getByRole('button',{name:'Đóng',exact:true}).click();
+    assert.equal(await cleared(),true);
+    assert.equal((await dispense()).status(),200);
+    assert.equal((await dispense()).status(),409);
+    console.log('PASS search, auto invoice, receipt, PDF, pharmacy blocked until paid, no duplicate dispensing');
+    assert.equal(await submit.count(),0);
+    console.log('PASS transfer 60, paid in full');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error.message); process.exitCode=1; });
