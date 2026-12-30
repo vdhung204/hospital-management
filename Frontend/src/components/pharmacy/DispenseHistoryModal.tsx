@@ -92,7 +92,7 @@ const DispenseHistoryModal = ({ isOpen, onClose }: Props) => {
                                         </td>
                                         <td className="px-6 py-4 text-center">
                                             <span className="bg-white border border-gray-200 text-gray-600 px-2 py-1 rounded text-xs font-medium shadow-sm">
-                                                {item.items ? item.items.length : 0} loại
+                                                {new Set((item.items ?? []).map(line => line.drugId)).size} loại
                                             </span>
                                         </td>
                                     </tr>

@@ -3,13 +3,13 @@ import axiosClient from '../api/axiosClient';
 import type { ImagingResultRequest, LabResultRequest, PendingItem } from '@/types/Technician';
 
 export const technicianService = {
-  getPendingLabs: async () => {
-    const response = await axiosClient.get<PendingItem[]>('/clinical-orders/pending-labs');
+  getPendingLabs: async (signal?: AbortSignal) => {
+    const response = await axiosClient.get<PendingItem[]>('/clinical-orders/pending-labs', { signal });
     return response.data;
   },
 
-  getPendingImaging: async () => {
-    const response = await axiosClient.get<PendingItem[]>('/clinical-orders/pending-imaging');
+  getPendingImaging: async (signal?: AbortSignal) => {
+    const response = await axiosClient.get<PendingItem[]>('/clinical-orders/pending-imaging', { signal });
     return response.data;
   },
 

@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@/utils/errorHandler';
 import { useEffect, useState } from 'react';
 import { 
     PackagePlus, Search, Plus, Trash2, Save, Archive, X, AlertCircle 
@@ -94,12 +95,10 @@ const InboundPage = () => {
                   note: note || 'Nhập kho thủ công'
               });
               successCount++;
-          } catch (error: any) {
+          } catch (error) {
               errorOccurred = true;
-              // Lấy message lỗi từ Backend (InventoryController trả về)
-              const backendMsg = error.response?.data || "Lỗi không xác định";
-              
-              // Hiển thị lỗi chi tiết cho Dược sĩ biết
+              const backendMsg = getErrorMessage(error, 'Không thể nhập kho.');
+
               toast.error(
                   <div>
                       <strong>Lỗi tại dòng: {item.drugName}</strong>

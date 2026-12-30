@@ -41,6 +41,7 @@ export interface PrescriptionItemResponse {
 }
 
 export interface PrescriptionResponse {
+  paymentCleared?: boolean;
   id: number;
   encounterId: number;
   prescriberName?: string;
@@ -72,7 +73,6 @@ export interface ClinicalOrderItemRequest {
   imagingProcedureId?: number;
 }
 export interface ClinicalOrderCreateRequest {
-  orderedBy: number;
   items: ClinicalOrderItemRequest[];
 }
 

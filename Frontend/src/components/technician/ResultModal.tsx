@@ -30,9 +30,6 @@ const ResultModal = ({ item, onClose, onSuccess }: Props) => {
     viewerUrl: ''
   });
 
-  const userStr = localStorage.getItem('user');
-  const user = userStr ? JSON.parse(userStr) : null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -46,7 +43,7 @@ const ResultModal = ({ item, onClose, onSuccess }: Props) => {
                 refLow: labData.refLow,   // Gửi thêm
                 refHigh: labData.refHigh, // Gửi thêm
                 abnormalFlag: labData.abnormalFlag,
-                validatedBy: user?.staffId // Hoặc staffId
+
             });
         } else {
             await technicianService.submitImagingResult(item.id, {
@@ -54,7 +51,7 @@ const ResultModal = ({ item, onClose, onSuccess }: Props) => {
                 impression: imgData.conclusion,
                 pacsStudyUid: imgData.pacsStudyUid,
                 viewerUrl: imgData.viewerUrl,
-                radiologistId: user?.staffId
+
             });
         }
         

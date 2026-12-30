@@ -147,7 +147,9 @@ const ExamForm = ({ encounterId }: { encounterId: number }) => {
       }
 
       if (isDraft) {
-        toast.success('Đã lưu dữ liệu.');
+        toast.success(prescriptionItems.length
+          ? 'Đã lưu. Đơn thuốc sẽ hiện bên dược sĩ sau khi hoàn thành lượt khám.'
+          : 'Đã lưu dữ liệu.');
       } else {
         step = 'trạng thái hoàn thành';
         await encounterService.updateStatus(encounterId, 'COMPLETED');

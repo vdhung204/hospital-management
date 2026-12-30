@@ -25,10 +25,6 @@ const LabTab = () => {
   // State mở modal xem kết quả
   const [viewingItem, setViewingItem] = useState<{id: number, type: string, name: string} | null>(null);
 
-  // Lấy User ID từ local storage
-  const userStr = localStorage.getItem('user');
-  const currentUser = userStr ? JSON.parse(userStr) : null;
-
   // 1. Load dữ liệu ban đầu
   useEffect(() => {
     const loadData = async () => {
@@ -70,15 +66,9 @@ const LabTab = () => {
   // 3. Xử lý Gửi Y Lệnh
   const handleSendOrder = async () => {
     if (selectedItems.length === 0) return;
-    if (!currentUser?.staffId && !currentUser?.userId) {
-        toast.error('Lỗi thông tin bác sĩ'); 
-        return;
-    }
-
     setLoading(true);
     try {
         const payload: ClinicalOrderCreateRequest = {
-            orderedBy: currentUser.staffId || currentUser.userId,
             items: selectedItems.map(item => ({
                 itemType: item.serviceType === 'LAB' ? 'LAB_TEST' : 'IMG_PROC',
                 serviceItemId: item.id,

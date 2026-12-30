@@ -1,43 +1,46 @@
-import { useEffect, useState } from 'react';
+import { readUser } from '@/utils/session';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlaskConical, Image as ImageIcon, Search,FileText, Clock, RefreshCw} from 'lucide-react';
-import { toast } from 'react-toastify';
+import { handleError } from '@/utils/errorHandler';
 import { technicianService } from '../../services/technicianService';
 import type { PendingItem } from '@/types/Technician';
-import ResultModal from '@/components/technician/ResultModal'; 
+import ResultModal from '@/components/technician/ResultModal';
 
 const TechnicianPage = () => {
+  const roles = readUser()?.roles ?? [];
+  const canSubmit = roles.includes('TECHNICIAN');
   const [activeTab, setActiveTab] = useState<'LAB' | 'IMG'>('LAB');
   const [items, setItems] = useState<PendingItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  
+
   // State để mở Modal nhập kết quả
   const [selectedItem, setSelectedItem] = useState<PendingItem | null>(null);
 
-  useEffect(() => {
-    loadData();
-  }, [activeTab]);
-
-  const loadData = async () => {
+  const pending = useRef<AbortController | null>(null);
+  const loadData = useCallback(async () => {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
     setLoading(true);
     try {
-        let data = [];
-        if (activeTab === 'LAB') {
-            data = await technicianService.getPendingLabs();
-        } else {
-            data = await technicianService.getPendingImaging();
-        }
-        setItems(data);
+      const data = await (activeTab === 'LAB' ? technicianService.getPendingLabs(request.signal) : technicianService.getPendingImaging(request.signal));
+      if (!request.signal.aborted) setItems(data);
     } catch (error) {
-        console.error(error);
-        toast.error('Lỗi tải danh sách chờ');
+      if (!request.signal.aborted) handleError(error, 'Không tải được danh sách chờ.');
     } finally {
-        setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  };
+  }, [activeTab]);
+
+  useEffect(() => {
+    setItems([]);
+    void loadData();
+    return () => pending.current?.abort();
+  }, [loadData]);
 
   // Filter tìm kiếm
-  const filteredItems = items.filter(i => 
+  const filteredItems = items.filter(i =>
     // i.patientName?.toLowerCase().includes(searchTerm.toLowerCase()) || // Cần backend trả về patientName
     // i.patientCode?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     i.serviceItemName.toLowerCase().includes(searchTerm.toLowerCase())
@@ -47,7 +50,7 @@ return (
 
       {/* --- MAIN CONTENT --- */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto p-6">
-        
+
         {/* Statistics / Quick Filters (Optional Decoration) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
            <div className="bg-white p-5 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between">
@@ -64,27 +67,27 @@ return (
 
         {/* --- MAIN CARD --- */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col min-h-[600px]">
-          
+
           {/* Toolbar */}
           <div className="p-5 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
-             
+
              {/* Tab Switcher */}
              <div className="flex bg-gray-100/80 p-1.5 rounded-lg w-fit">
-                <button 
+                <button
                     onClick={() => setActiveTab('LAB')}
                     className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-all duration-200 ${
-                        activeTab === 'LAB' 
-                        ? 'bg-white text-blue-600 shadow-sm' 
+                        activeTab === 'LAB'
+                        ? 'bg-white text-blue-600 shadow-sm'
                         : 'text-gray-500 hover:bg-gray-200/50 hover:text-gray-700'
                     }`}
                 >
                     <FlaskConical size={18}/> Xét nghiệm
                 </button>
-                <button 
+                <button
                     onClick={() => setActiveTab('IMG')}
                     className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-all duration-200 ${
-                        activeTab === 'IMG' 
-                        ? 'bg-white text-purple-600 shadow-sm' 
+                        activeTab === 'IMG'
+                        ? 'bg-white text-purple-600 shadow-sm'
                         : 'text-gray-500 hover:bg-gray-200/50 hover:text-gray-700'
                     }`}
                 >
@@ -96,16 +99,16 @@ return (
              <div className="flex items-center gap-3 flex-1 justify-end">
                 <div className="relative max-w-md w-full md:w-80 group">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-blue-500 transition-colors" size={18}/>
-                    <input 
-                        type="text" 
-                        placeholder="Tìm tên, mã BN, dịch vụ..." 
+                    <input
+                        type="text"
+                        placeholder="Tìm tên, mã BN, dịch vụ..."
                         className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:bg-white focus:ring-2 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all"
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <button 
-                    onClick={loadData} 
+                <button
+                    onClick={loadData}
                     className="p-2.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-transparent hover:border-blue-100"
                     title="Làm mới"
                 >
@@ -126,7 +129,7 @@ return (
                         <th className="px-6 py-4 border-b border-gray-100 text-right">Thao tác</th>
                     </tr>
                 </thead>
-                
+
                 <tbody className="divide-y divide-gray-100">
                     {loading ? (
                        // Loading Skeleton
@@ -153,7 +156,7 @@ return (
                     ) : (
                         filteredItems.map(item => (
                             <tr key={item.id} className="group hover:bg-blue-50/30 transition-colors">
-                                
+
                                 {/* ID & Time */}
                                 <td className="px-6 py-4 align-top">
                                     <div className="flex flex-col gap-1">
@@ -203,8 +206,8 @@ return (
                                             <p className="font-semibold text-gray-800 text-sm">{item.serviceItemName}</p>
                                             <div className="flex items-center gap-2 mt-1">
                                                 <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
-                                                     item.itemType === 'LAB_TEST' 
-                                                     ? 'bg-blue-50 text-blue-600 border-blue-100' 
+                                                     item.itemType === 'LAB_TEST'
+                                                     ? 'bg-blue-50 text-blue-600 border-blue-100'
                                                      : 'bg-purple-50 text-purple-600 border-purple-100'
                                                 }`}>
                                                     {item.itemType === 'LAB_TEST' ? 'Xét nghiệm' : 'CĐHA'}
@@ -230,12 +233,13 @@ return (
 
                                 {/* Actions */}
                                 <td className="px-6 py-4 align-middle text-right">
-                                    <button 
+                                    <button
+                                        disabled={!canSubmit}
                                         onClick={() => setSelectedItem(item)}
                                         className="group/btn inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-sm shadow-md shadow-blue-200 hover:shadow-lg transition-all active:scale-95"
                                     >
-                                        <FileText size={16} className="group-hover/btn:animate-bounce-subtle"/> 
-                                        <span>Nhập KQ</span>
+                                        <FileText size={16} className="group-hover/btn:animate-bounce-subtle"/>
+                                        <span>{canSubmit ? 'Nhập KQ' : 'Chỉ xem'}</span>
                                     </button>
                                 </td>
                             </tr>
@@ -244,7 +248,7 @@ return (
                 </tbody>
             </table>
           </div>
-          
+
           {/* Pagination (Visual only) */}
           <div className="border-t border-gray-100 p-4 bg-gray-50 flex justify-between items-center text-sm text-gray-500">
               <span>Hiển thị {filteredItems.length} kết quả</span>
@@ -261,13 +265,13 @@ return (
 
     {/* Modal nhập kết quả */}
       {selectedItem && (
-        <ResultModal 
-            item={selectedItem} 
-            onClose={() => setSelectedItem(null)} 
+        <ResultModal
+            item={selectedItem}
+            onClose={() => setSelectedItem(null)}
             onSuccess={() => {
                 setSelectedItem(null);
                 loadData(); // Reload list sau khi lưu xong
-            }} 
+            }}
         />
       )}
     </div>

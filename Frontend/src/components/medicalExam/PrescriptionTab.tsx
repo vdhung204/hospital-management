@@ -195,11 +195,14 @@ const PrescriptionTab = ({ allDrugs, items, setItems,prescriptionStatus }: Props
                 <span
                     className={`text-xs px-2 py-1 rounded-full font-bold ${
                     prescriptionStatus === 'DONE'
-                        ? 'text-green-600 bg-green-100' // Active: Cam
-                        : 'text-orange-600 bg-orange-100'  // Đã xong: Xanh lá
+                        ? 'text-green-600 bg-green-100'
+                        : 'text-orange-600 bg-orange-100'
                     }`}
                 >
-                    {prescriptionStatus === 'DONE' ? 'Đã xong' : 'Đang cấp thuốc'}
+                    {prescriptionStatus === 'DONE' ? 'Đã cấp thuốc'
+                      : prescriptionStatus === 'CANCELLED' ? 'Đã hủy'
+                      : prescriptionStatus === 'ACTIVE' ? 'Chưa cấp thuốc'
+                      : 'Chưa lưu'}
                 </span>
                 )}
          </div>
