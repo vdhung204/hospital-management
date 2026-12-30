@@ -1,3 +1,4 @@
+import { ACCESS } from '@/config/access';
 import { 
   LayoutDashboard, 
   Users, 
@@ -24,18 +25,18 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Dashboard',
     path: '/dashboard',
     icon: LayoutDashboard,
-    roles: ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PHARMACIST', 'TECHNICIAN'],
+    roles: ACCESS.staff,
   },
   {
     group: 'Chức năng chính',
     title: 'Tiếp đón & Bệnh nhân',
     path: '/reception',
     icon: Users,
-    roles: ['RECEPTIONIST', 'ADMIN'],
+    roles: ACCESS.reception,
     children: [
-      { title: 'Danh sách tiếp đón', path: '/reception/patients', icon: Users, roles: ['RECEPTIONIST', 'ADMIN'] },
-      { title: 'Quản lý lịch hẹn', path: '/reception/appointments', icon: FileText, roles: ['RECEPTIONIST', 'ADMIN'] },
-      { title: 'Thanh toán & Viện phí', path: '/reception/billing', icon: FileText, roles: ['RECEPTIONIST', 'ADMIN'] },
+      { title: 'Danh sách tiếp đón', path: '/reception/patients', icon: Users, roles: ACCESS.reception },
+      { title: 'Quản lý lịch hẹn', path: '/reception/appointments', icon: FileText, roles: ACCESS.reception },
+      { title: 'Thanh toán & Viện phí', path: '/reception/billing', icon: FileText, roles: ACCESS.reception },
     ]
   },
   {
@@ -43,17 +44,18 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Khám bệnh',
     path: '/doctor/queue',
     icon: Stethoscope,
-    roles: ['DOCTOR', 'ADMIN'],
+    roles: ACCESS.doctor,
   },
   {
     group: 'Chức năng chính',
     title: 'Dược & Kho',
     path: '/pharmacy',
     icon: Pill,
-    roles: ['PHARMACIST', 'ADMIN'],
+    roles: ACCESS.pharmacy,
     children: [
-      { title: 'Cấp phát thuốc', path: '/pharmacy', icon: Pill, roles: ['PHARMACIST', 'ADMIN'] },
-      { title: 'Quản lý kho thuốc', path: '/inventorys', icon: Database, roles: ['PHARMACIST', 'ADMIN'] },
+      { title: 'Cấp phát thuốc', path: '/pharmacy', icon: Pill, roles: ACCESS.pharmacy },
+      { title: 'Nhập kho', path: '/inventory/inbound', icon: FileText, roles: ACCESS.pharmacy },
+      { title: 'Quản lý kho thuốc', path: '/inventory', icon: Database, roles: ACCESS.pharmacy },
     ]
   },
   {
@@ -61,18 +63,18 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Cận lâm sàng',
     path: '/technician/worklist',
     icon: Activity,
-    roles: ['DOCTOR', 'TECHNICIAN', 'ADMIN'],
+    roles: ACCESS.worklist,
   },
   {
     group: 'Quản trị & Cấu hình',
     title: 'Danh mục hệ thống',
     icon: Database,
     path: '/admin/categories',
-    roles: ['ADMIN'],
+    roles: ACCESS.admin,
     children: [
-      { title: 'Dịch vụ & Bảng giá', path: '/admin/services', icon: FileText, roles: ['ADMIN'] },
-      { title: 'Nhân sự', path: '/admin/staffs', icon: Users, roles: ['ADMIN'] },
-      { title: 'Khoa / Phòng', path: '/admin/departments', icon: Activity, roles: ['ADMIN'] }
+      { title: 'Dịch vụ & Bảng giá', path: '/admin/services', icon: FileText, roles: ACCESS.admin },
+      { title: 'Nhân sự', path: '/admin/staffs', icon: Users, roles: ACCESS.admin },
+      { title: 'Khoa / Phòng', path: '/admin/departments', icon: Activity, roles: ACCESS.admin }
     ]
   },
   {
@@ -80,10 +82,10 @@ export const MENU_ITEMS: MenuItem[] = [
     title: 'Hệ thống',
     icon: Settings,
     path: '/admin/system',
-    roles: ['ADMIN'],
+    roles: ACCESS.admin,
     children: [
-      { title: 'Nhật ký hoạt động', path: '/admin/auditlogs', icon: FileText, roles: ['ADMIN'] },
-      { title: 'Lịch sử khám bệnh', path: '/admin/history/encounters', icon: FileText, roles: ['ADMIN'] }
+      { title: 'Nhật ký hoạt động', path: '/admin/auditlogs', icon: FileText, roles: ACCESS.admin },
+      { title: 'Lịch sử khám bệnh', path: '/admin/history/encounters', icon: FileText, roles: ACCESS.admin }
     ]
   },
 ];

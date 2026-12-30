@@ -13,7 +13,7 @@ export default function Toast({ show, message, type = "success", onClose }: Toas
       const timer = setTimeout(() => onClose(), 2500);
       return () => clearTimeout(timer);
     }
-  }, [show]);
+  }, [show, onClose]);
 
   if (!show) return null;
 

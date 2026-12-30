@@ -1,20 +1,17 @@
+import { isAxiosError } from 'axios';
 import { toast } from 'react-toastify';
 
-export const handleError = (error: any, defaultMessage: string = 'Có lỗi xảy ra!') => {
-    console.error(error);
-    
-    // Kiểm tra xem có phản hồi từ server không
-    if (error.response) {
-        // Ưu tiên lấy message từ backend
-        const serverMessage = error.response.data?.message || error.response.data;
-        
-        // Nếu server trả về message dạng chuỗi thì hiển thị
-        if (typeof serverMessage === 'string') {
-            toast.error(serverMessage);
-            return;
-        }
-    }
-    
-    // Nếu lỗi mạng hoặc server không trả message rõ ràng
-    toast.error(defaultMessage);
-};
+export function getErrorMessage(error: unknown, fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.'): string {
+  if (!isAxiosError<unknown>(error)) return fallback;
+  const response = error.response;
+  if (!response || response.status < 400 || response.status >= 500) return fallback;
+  const data = response.data;
+  const message = data && typeof data === 'object' && 'message' in data ? data.message : data;
+  if (typeof message !== 'string') return fallback;
+  const text = message.trim();
+  return text && text.length <= 300 && !text.includes('<') ? text : fallback;
+}
+
+export function handleError(error: unknown, fallback?: string) {
+  toast.error(getErrorMessage(error, fallback));
+}

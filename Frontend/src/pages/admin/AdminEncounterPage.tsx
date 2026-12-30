@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { 
   Search, Filter, Calendar, Stethoscope, Eye, User 
 } from 'lucide-react';
@@ -20,16 +20,17 @@ const AdminEncounterPage = () => {
   const [fromDate, setFromDate] = useState(new Date().toISOString().split('T')[0]); // Default today
   const [toDate, setToDate] = useState(new Date().toISOString().split('T')[0]);
 
+  const initialSearch = useEffectEvent(() => handleSearch());
   useEffect(() => {
     loadDepartments();
-    handleSearch();
+    void initialSearch();
   }, []);
 
   const loadDepartments = async () => {
     try {
       const data = await encounterService.getDepartments();
       setDepartments(data);
-    } catch (e) { console.error(e); }
+    } catch (e) { handleError(e, 'Không tải được danh sách khoa.'); }
   };
 
   const handleSearch = async () => {
@@ -50,20 +51,9 @@ const AdminEncounterPage = () => {
     }
   };
 
-//   const handleDelete = async (id: number) => {
-//     if (!window.confirm('Bạn có chắc muốn xóa lượt khám này? Dữ liệu liên quan có thể bị ảnh hưởng.')) return;
-//     try {
-//       await adminService.deleteEmcounter(id);
-//       toast.success('Đã xóa lượt khám');
-//       handleSearch(); // Refresh
-//     } catch (error) {
-//       handleError(error, 'Lỗi');
-//     }
-//   };
-
   // Helper badge
   const getStatusBadge = (st: string) => {
-    const map: any = {
+    const map: Record<string, string> = {
       'WAITING': 'bg-yellow-100 text-yellow-700',
       'IN_PROGRESS': 'bg-blue-100 text-blue-700',
       'COMPLETED': 'bg-green-100 text-green-700',

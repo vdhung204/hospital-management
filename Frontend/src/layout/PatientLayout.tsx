@@ -1,22 +1,18 @@
-import { useEffect, useState } from 'react';
-import { Outlet, Link, useLocation } from 'react-router-dom';
+import { readUser } from '@/utils/session';
+import { Suspense, useState } from 'react';
+import { Navigate, Outlet, Link, useLocation } from 'react-router-dom';
 import { Home, Calendar, Clock, User, LogOut, Menu, X } from 'lucide-react';
 
 const PatientLayout = () => {
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-
-  useEffect(() => {
-    // Check role, nếu không phải PATIENT thì đá ra
-    if (!user || !user.roles?.includes('ROLE_PATIENT')) {
-       // navigate('/login'); // Bật lại khi đã có Auth
-    }
-  }, []);
+  const user = readUser();
+  if (!user) return <Navigate to="/login" replace />;
 
   const handleLogout = () => {
-    localStorage.clear();
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('user');
     window.location.href = '/login';
   };
 
@@ -35,7 +31,7 @@ const PatientLayout = () => {
       {/* Mobile Header */}
       <div className="bg-teal-600 text-white p-4 flex justify-between items-center shadow-md md:hidden sticky top-0 z-20">
         <h1 className="font-bold text-lg">Cổng Bệnh Nhân</h1>
-        <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
+        <button aria-label="Menu bệnh nhân" aria-expanded={isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
           {isMobileMenuOpen ? <X /> : <Menu />}
         </button>
       </div>
@@ -83,7 +79,7 @@ const PatientLayout = () => {
 
         {/* Main Content */}
         <main className="flex-1 p-4 md:p-8 h-[calc(100vh-60px)] md:h-screen overflow-y-auto">
-           <Outlet />
+           <Suspense fallback={<p role="status" className="p-6">Đang tải trang…</p>}><Outlet /></Suspense>
         </main>
       </div>
     </div>

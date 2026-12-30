@@ -1,5 +1,8 @@
-import { useState, useEffect } from 'react';
+import { hasAccess } from '@/config/access';
+import { readUser } from '@/utils/session';
+import { useState, Suspense } from 'react';
 import {
+  Navigate,
   Outlet,
   Link,
   useLocation,
@@ -84,7 +87,7 @@ const SidebarItem = ({
   return (
     <div>
       {hasChildren ? (
-        <button onClick={onToggle} className={`${baseButtonClass} ${activeClass}`}>
+        <button aria-expanded={isOpen} onClick={onToggle} className={`${baseButtonClass} ${activeClass}`}>
           <div className="flex items-center gap-3">
             <Icon size={20} className={isActive ? 'text-white' : (isChildActive ? 'text-teal-600' : 'text-slate-400 group-hover:text-slate-600')} />
             <span className="text-sm">{item.title}</span>
@@ -142,19 +145,15 @@ const SidebarSubItem = ({ item }: { item: MenuItem }) => {
 const MainLayout = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const [openSubmenu, setOpenSubmenu] = useState<string | null>('Quản lý danh mục');
+  const [submenu, setSubmenu] = useState<{ key: string; title: string | null } | null>(null);
+  const openSubmenu = submenu?.key === location.key
+    ? submenu.title
+    : MENU_ITEMS.find(item => item.children?.some(child => child.path === location.pathname))?.title;
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-   const [user] = useState<UserInfo | null>(() => {
-     const userStr = localStorage.getItem('user');
-     return userStr ? JSON.parse(userStr) : null;
-   });
-
-  useEffect(() => {
-    if (!user) navigate('/login');
-  }, [user, navigate]);
+  const user = readUser();
 
   const toggleSubmenu = (title: string) => {
-    setOpenSubmenu(prev => prev === title ? null : title);
+    setSubmenu({ key: location.key, title: openSubmenu === title ? null : title });
   };
 
   const handleLogout = () => {
@@ -163,19 +162,14 @@ const MainLayout = () => {
     navigate('/login', { replace: true });
   };
 
-  if (!user) return null;
+  if (!user) return <Navigate to="/login" replace />;
 
-  // Filter menu logic
-  const currentRoles = user.roles.map((r: string) => r.replace('ROLE_', ''));
-  const filterItems = (items: MenuItem[]): MenuItem[] => {
-    return items.filter(item => {
-      const hasRole = !item.roles || item.roles.length === 0 || item.roles.some(r => currentRoles.includes(r) || currentRoles.includes('ADMIN'));
-      if (!hasRole) return false;
-      return true;
-    });
-  };
-
-  const filteredMenu = filterItems(MENU_ITEMS);
+  const filteredMenu = MENU_ITEMS.filter(item => hasAccess(user.roles, item.roles))
+    .map(item => ({
+      ...item,
+      children: item.children?.filter(child => hasAccess(user.roles, child.roles)),
+    }))
+    .filter(item => !item.children || item.children.length > 0);
 
   // Group menu items logic
   const groupedMenu: { [key: string]: MenuItem[] } = {};
@@ -200,14 +194,16 @@ const MainLayout = () => {
         </div>
 
         {/* Sidebar Navigation */}
-        <nav className="flex-1 overflow-y-auto px-4 py-6 custom-scrollbar">
+        <nav onClick={event => {
+          if (event.target instanceof Element && event.target.closest('a')) setIsMobileMenuOpen(false);
+        }} className="flex-1 overflow-y-auto px-4 py-6 custom-scrollbar">
           {Object.entries(groupedMenu).map(([groupName, items]) => (
             <div key={groupName} className="mb-6 last:mb-0">
               <h3 className="px-3 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">{groupName}</h3>
               <div className="space-y-0.5">
                 {items.map((item) => {
                   const isActive = location.pathname === item.path;
-                  const isChildActive = item.children?.some(child => location.pathname.startsWith(child.path!)) || false;
+                  const isChildActive = item.children?.some(child => location.pathname === child.path) || false;
 
                   return (
                     <SidebarItem
@@ -252,6 +248,7 @@ const MainLayout = () => {
         <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-8 z-10 sticky top-0">
           <div className="flex items-center gap-4">
             <button
+              aria-label="Mở menu" aria-expanded={isMobileMenuOpen}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               className="md:hidden p-2 -ml-2 text-slate-500 hover:bg-slate-100 rounded-lg"
             >
@@ -261,7 +258,7 @@ const MainLayout = () => {
             {/* Breadcrumb / Title Context */}
             <div className="hidden md:block">
               <h1 className="text-lg font-bold text-slate-800">
-                {filteredMenu.find(m => location.pathname.startsWith(m.path || ''))?.title || 'Tổng quan'}
+                {filteredMenu.find(m => m.path === location.pathname || m.children?.some(child => child.path === location.pathname))?.title || 'Tổng quan'}
               </h1>
               <p className="text-xs text-slate-400 font-medium flex items-center gap-1">
                  MediSync <ChevronRight size={10} /> {location.pathname.split('/').filter(Boolean).join(' / ')}
@@ -300,7 +297,7 @@ const MainLayout = () => {
            <div className="absolute top-0 left-0 w-full h-64 bg-gradient-to-b from-teal-50/50 to-transparent pointer-events-none -z-10" />
 
            <div className="max-w-7xl mx-auto animate-in fade-in duration-500">
-             <Outlet />
+             <Suspense fallback={<p role="status" className="p-6">Đang tải trang…</p>}><Outlet /></Suspense>
            </div>
         </main>
       </div>
