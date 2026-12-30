@@ -1,5 +1,6 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.dto.master.DrugBatchDto;
 import com.hospital.hospitalmis.dto.master.DrugBatchRequest;
 import com.hospital.hospitalmis.dto.prescribe.DrugBatchAllocationItemDto;
@@ -24,7 +25,7 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     private final DrugRepository drugRepository;
 
     public DrugBatchServiceImpl(DrugBatchRepository drugBatchRepository,
-                                DrugRepository drugRepository) {
+            DrugRepository drugRepository) {
         this.drugBatchRepository = drugBatchRepository;
         this.drugRepository = drugRepository;
     }
@@ -49,7 +50,7 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     @Override
     @Transactional(readOnly = true)
     public List<DrugBatchDto> getAll() {
-        return drugBatchRepository.findAll()
+        return drugBatchRepository.findByIsDeletedFalse()
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -58,15 +59,15 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     @Override
     @Transactional(readOnly = true)
     public DrugBatchDto getById(Long id) {
-        DrugBatch b = drugBatchRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Drug batch not found"));
+        DrugBatch b = drugBatchRepository.findByIdAndIsDeletedFalse(id)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy lô thuốc!"));
         return toDto(b);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DrugBatchDto> getByDrug(Long drugId) {
-        return drugBatchRepository.findByDrugIdOrderByExpiryDateAsc(drugId)
+        return drugBatchRepository.findByDrugIdAndIsDeletedFalseOrderByExpiryDateAsc(drugId)
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -75,12 +76,12 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     @Override
     public DrugBatchDto create(DrugBatchRequest request) {
         Drug drug = drugRepository.findById(request.getDrugId())
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
+                .orElseThrow(() -> new AppException(404, "Drug not found"));
 
         // option: chặn trùng số lô cho 1 thuốc
         if (drugBatchRepository.existsByDrugIdAndBatchNumber(
                 request.getDrugId(), request.getBatchNumber())) {
-            throw new RuntimeException("Batch number already exists for this drug");
+            throw new AppException(409, "Batch number already exists for this drug");
         }
 
         DrugBatch b = new DrugBatch();
@@ -94,34 +95,91 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     }
 
     @Override
-    public DrugBatchDto update(Long id, DrugBatchRequest request) {
-        DrugBatch b = drugBatchRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Drug batch not found"));
+    public DrugBatchDto update(
+            Long id,
+            DrugBatchRequest request) {
 
-        Drug drug = drugRepository.findById(request.getDrugId())
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
+        DrugBatch batch = drugBatchRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(
+                        404,
+                        "Không tìm thấy lô thuốc!"));
 
-        // nếu đổi số lô thì check trùng
-        if (!b.getBatchNumber().equals(request.getBatchNumber())
-                && drugBatchRepository.existsByDrugIdAndBatchNumber(
-                request.getDrugId(), request.getBatchNumber())) {
-            throw new RuntimeException("Batch number already exists for this drug");
+        if (!Boolean.FALSE.equals(batch.getIsDeleted())) {
+
+            throw new AppException(
+                    404,
+                    "Lô thuốc đã bị xóa!");
         }
 
-        b.setDrug(drug);
-        b.setBatchNumber(request.getBatchNumber());
-        b.setExpiryDate(request.getExpiryDate());
-        b.setQuantityOnHand(request.getQuantityOnHand());
+        if (request == null || request.getExpiryDate() == null) {
 
-        DrugBatch saved = drugBatchRepository.save(b);
+            throw new AppException(
+                    400,
+                    "Hạn sử dụng không hợp lệ!");
+        }
+
+        if (request.getDrugId() != null
+                && !request.getDrugId().equals(
+                        batch.getDrug().getId())) {
+
+            throw new AppException(
+                    409,
+                    "Không được thay đổi thuốc của lô!");
+        }
+
+        if (request.getBatchNumber() != null
+                && !request.getBatchNumber().trim()
+                        .equals(batch.getBatchNumber())) {
+
+            throw new AppException(
+                    409,
+                    "Không được thay đổi số lô!");
+        }
+
+        if (request.getQuantityOnHand() != null
+                && !request.getQuantityOnHand()
+                        .equals(batch.getQuantityOnHand())) {
+
+            throw new AppException(
+                    409,
+                    "Không được cập nhật trực tiếp số lượng tồn kho!");
+        }
+
+        batch.setExpiryDate(request.getExpiryDate());
+
+        DrugBatch saved = drugBatchRepository.save(batch);
+
         return toDto(saved);
     }
 
     @Override
     public void delete(Long id) {
-        // sau này nếu đã có dispense_item / stock_transaction trỏ vào lô này
-        // thì nên chặn xoá (RESTRICT), giờ tạm cho xoá
-        drugBatchRepository.deleteById(id);
+
+        DrugBatch batch = drugBatchRepository
+                .findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(
+                        404,
+                        "Không tìm thấy lô thuốc!"));
+
+        if (!Boolean.FALSE.equals(batch.getIsDeleted())) {
+
+            throw new AppException(
+                    404,
+                    "Lô thuốc đã bị xóa!");
+        }
+
+        if (batch.getQuantityOnHand() == null
+                || batch.getQuantityOnHand() != 0) {
+
+            throw new AppException(
+                    409,
+                    "Chỉ được xóa lô thuốc có tồn kho bằng 0!");
+        }
+
+        batch.setIsDeleted(true);
+
+        drugBatchRepository.save(batch);
     }
 
     @Override
@@ -129,15 +187,19 @@ public class DrugBatchServiceImpl implements DrugBatchService {
     public DrugBatchAllocationResultDto allocateBatches(Long drugId, Integer quantity) {
 
         if (quantity == null || quantity <= 0) {
-            throw new RuntimeException("Quantity must be positive");
+            throw new AppException(400, "Số lượng phải lớn hơn 0!");
         }
 
         // Lấy thông tin thuốc
-        Drug drug = drugRepository.findById(drugId)
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
+        if (drugId == null || drugId <= 0) {
+            throw new AppException(400, "Mã thuốc không hợp lệ!");
+        }
+        Drug drug = drugRepository.findByIdAndIsDeletedFalse(drugId)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy thuốc!"));
 
         // Lấy tất cả lô theo thuốc, sort theo HSD tăng dần
-        List<DrugBatch> batches = drugBatchRepository.findByDrugIdOrderByExpiryDateAsc(drugId);
+        List<DrugBatch> batches = drugBatchRepository
+                .findByDrugIdAndIsDeletedFalseOrderByExpiryDateAsc(drugId);
 
         LocalDate today = LocalDate.now();
 
@@ -147,7 +209,7 @@ public class DrugBatchServiceImpl implements DrugBatchService {
 
         for (DrugBatch b : batches) {
             // bỏ qua lô hết hạn hoặc hết hàng
-            if (b.getExpiryDate() != null && b.getExpiryDate().isBefore(today)) {
+            if (b.getExpiryDate() == null || b.getExpiryDate().isBefore(today)) {
                 continue;
             }
             if (b.getQuantityOnHand() == null || b.getQuantityOnHand() <= 0) {

@@ -3,10 +3,14 @@ package com.hospital.hospitalmis.service;
 import com.hospital.hospitalmis.entity.*;
 import com.hospital.hospitalmis.repository.*;
 import com.hospital.hospitalmis.dto.inventory.StockImportRequest;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
+import com.hospital.hospitalmis.dto.exception.AppException;
+
+import java.time.LocalDate;
 
 @Service
 @Transactional
@@ -16,60 +20,81 @@ public class InventoryService {
     private final StockTransactionRepository stockTransactionRepository;
 
     public InventoryService(DrugBatchRepository drugBatchRepository,
-                            StockTransactionRepository stockTransactionRepository,
-                            DrugRepository drugRepository) {
+            StockTransactionRepository stockTransactionRepository,
+            DrugRepository drugRepository) {
         this.drugBatchRepository = drugBatchRepository;
         this.stockTransactionRepository = stockTransactionRepository;
         this.drugRepository = drugRepository;
     }
 
     public void createImport(StockImportRequest req) {
-        // 1. Validate số lượng
-        if (req.getQuantity() == null || req.getQuantity() <= 0) {
-            throw new RuntimeException("Quantity must be > 0");
+
+        validateImportRequest(req);
+
+        String batchNumber = req.getBatchNumber().trim();
+
+        Drug drug = drugRepository.findActiveByIdForUpdate(req.getDrugId())
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy thuốc tương ứng"));
+
+        List<DrugBatch> existingBatches = drugBatchRepository
+                .findByDrugIdAndBatchNumberForUpdate(drug.getId(), batchNumber);
+
+        if (existingBatches.size() > 1) {
+            throw new AppException(409, "Có nhiều bản ghi trùng số lô. Vui lòng kiểm tra lại!");
         }
-        Drug drug = drugRepository.findById(req.getDrugId())
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
 
-        // 2. Tìm xem Số Lô này đã có trong hệ thống chưa?
-        List<DrugBatch> existingBatches = drugBatchRepository.findByDrugIdAndBatchNumber(
-                req.getDrugId(),
-                req.getBatchNumber()
-        );
-
-        DrugBatch batchToSave = null;
-
+        DrugBatch batch;
         if (existingBatches.isEmpty()) {
             // TRƯỜNG HỢP 1: Lô này hoàn toàn mới -> Tạo mới (Happy Case)
-            batchToSave = new DrugBatch();
-            batchToSave.setDrug(drug);
-            batchToSave.setBatchNumber(req.getBatchNumber());
-            batchToSave.setExpiryDate(req.getExpiryDate());
-            batchToSave.setQuantityOnHand(req.getQuantity());
-            batchToSave.setIsDeleted(false);
+            batch = new DrugBatch();
+            batch.setDrug(drug);
+            batch.setBatchNumber(batchNumber);
+            batch.setExpiryDate(req.getExpiryDate());
+            batch.setQuantityOnHand(req.getQuantity());
+            batch.setIsDeleted(false);
         } else {
             // Lô đã tồn tại, kiểm tra Hạn Sử Dụng
             // Giả sử logic là: 1 số lô chỉ được phép có 1 hạn dùng duy nhất
-            DrugBatch existing = existingBatches.get(0); // Lấy lô cũ ra
+            batch = existingBatches.get(0);
 
-            if (existing.getExpiryDate().isEqual(req.getExpiryDate())) {
-                // TRƯỜNG HỢP 2: Trùng Lô + Trùng Hạn -> Cộng dồn (Happy Case)
-                existing.setQuantityOnHand(existing.getQuantityOnHand() + req.getQuantity());
-                batchToSave = existing;
-            } else {
-                // TRƯỜNG HỢP 3: Trùng Lô + KHÁC Hạn -> BÁO LỖI (Validation Case)
-                // Đây chính là chỗ chặn nhập sai hoặc hàng giả như bạn muốn
-                throw new RuntimeException(
-                        "Mâu thuẫn dữ liệu! Lô " + req.getBatchNumber() +
-                                " đã tồn tại với HSD " + existing.getExpiryDate() +
-                                ". Bạn đang nhập HSD " + req.getExpiryDate() +
-                                ". Vui lòng kiểm tra lại thực tế!"
-                );
+            if (!Boolean.FALSE.equals(batch.getIsDeleted())) {
+
+                throw new AppException(
+                        409,
+                        "Lô thuốc đã bị vô hiệu hóa!");
             }
+
+            if (!req.getExpiryDate().equals(batch.getExpiryDate())) {
+
+                throw new AppException(
+                        409,
+                        "Hạn sử dụng không khớp với lô thuốc hiện tại!");
+            }
+
+            if (batch.getQuantityOnHand() == null
+                    || batch.getQuantityOnHand() < 0) {
+
+                throw new AppException(
+                        409,
+                        "Dữ liệu tồn kho hiện tại không hợp lệ!");
+            }
+
+            // 7. Cộng tồn kho
+            long newQuantity = (long) batch.getQuantityOnHand()
+                    + req.getQuantity();
+
+            if (newQuantity > Integer.MAX_VALUE) {
+
+                throw new AppException(
+                        409,
+                        "Số lượng tồn kho vượt giới hạn!");
+            }
+
+            batch.setQuantityOnHand((int) newQuantity);
         }
 
         // 3. Lưu và ghi log
-        DrugBatch savedBatch = drugBatchRepository.save(batchToSave);
+        DrugBatch savedBatch = drugBatchRepository.save(batch);
 
         StockTransaction tx = new StockTransaction();
         tx.setDrugBatch(savedBatch);
@@ -80,5 +105,49 @@ public class InventoryService {
         tx.setDetails(req.getNote());
 
         stockTransactionRepository.save(tx);
+    }
+
+    private void validateImportRequest(StockImportRequest req) {
+        if (req == null) {
+            throw new AppException(
+                    400,
+                    "Dữ liệu nhập kho không hợp lệ!");
+        }
+        if (req.getDrugId() == null || req.getDrugId() <= 0) {
+            throw new AppException(
+                    400,
+                    "Mã thuốc không hợp lệ!");
+        }
+        if (req.getBatchNumber() == null
+                || req.getBatchNumber().isBlank()) {
+
+            throw new AppException(
+                    400,
+                    "Số lô thuốc không được để trống!");
+        }
+
+        if (req.getBatchNumber().trim().length() > 50) {
+            throw new AppException(
+                    400,
+                    "Số lô thuốc không được vượt quá 50 ký tự!");
+        }
+
+        if (req.getExpiryDate() == null) {
+            throw new AppException(
+                    400,
+                    "Hạn sử dụng không được để trống!");
+        }
+
+        if (req.getExpiryDate().isBefore(LocalDate.now())) {
+            throw new AppException(
+                    400,
+                    "Không thể nhập lô thuốc đã hết hạn!");
+        }
+
+        if (req.getQuantity() == null || req.getQuantity() <= 0) {
+            throw new AppException(
+                    400,
+                    "Số lượng nhập phải lớn hơn 0!");
+        }
     }
 }

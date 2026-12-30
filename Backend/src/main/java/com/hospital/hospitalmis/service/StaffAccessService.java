@@ -29,9 +29,9 @@ public class StaffAccessService {
         Long userId = securityUtils.getCurrentUserId();
         // 3. Tìm Staff theo userId
         Staff staff = staffRepository.findByUser_Id(userId)
-            .orElseThrow(() -> new AppException(404, "Không tìm thấy nhân viên!"));
+            .orElseThrow(() -> new AppException(404, "Tài khoản chưa liên kết với hồ sơ dược sĩ. Vui lòng liên hệ quản trị viên."));
         // 4. Kiểm tra nhân viên chưa bị xóa mềm
-        if(!Boolean.FALSE.equals(staff.getIsDeleted())){
+        if (!Boolean.FALSE.equals(staff.getIsDeleted()) || !Boolean.TRUE.equals(staff.getIsActive())) {
             throw new AppException(403, "Nhân viên không còn hoạt động!");
         }
         // 5. Kiểm tra staffType tương ứng với dược sĩ

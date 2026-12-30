@@ -1,12 +1,15 @@
 package com.hospital.hospitalmis.controller;
 
 import com.hospital.hospitalmis.dto.inventory.StockImportRequest;
+
 import com.hospital.hospitalmis.service.InventoryService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/inventory")
+@PreAuthorize("hasAnyRole('ADMIN','PHARMACIST')")
 public class InventoryController {
 
     private final InventoryService inventoryService;
@@ -18,14 +21,8 @@ public class InventoryController {
     // API: Tạo phiếu nhập kho
     // POST /api/inventory/import
     @PostMapping("/import")
-    public ResponseEntity<?> importStock(@RequestBody StockImportRequest request) {
-        try {
-            inventoryService.createImport(request);
-            return ResponseEntity.ok("Nhập kho thành công!");
-        } catch (RuntimeException e) {
-            // Khi Service ném lỗi "Mâu thuẫn dữ liệu...", Controller bắt lại
-            // và trả về mã lỗi 400 kèm thông báo để Frontend hiển thị lên màn hình
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+    public ResponseEntity<String> importStock(@RequestBody StockImportRequest request) {
+        inventoryService.createImport(request);
+        return ResponseEntity.ok("Nhập kho thành công!");
     }
 }

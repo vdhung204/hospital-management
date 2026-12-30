@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.dto.exception.AppException;
+
 import com.hospital.hospitalmis.dto.master.DrugDto;
 import com.hospital.hospitalmis.dto.master.DrugRequest;
 import com.hospital.hospitalmis.entity.Drug;
@@ -57,18 +59,18 @@ public class DrugServiceImpl implements DrugService {
     @Transactional(readOnly = true)
     public DrugDto getById(Long id) {
         Drug d = drugRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
+                .orElseThrow(() -> new AppException(404, "Drug not found"));
         return toDto(d);
     }
 
     @Override
     public DrugDto create(DrugRequest request) {
         if (drugRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Drug code already exists");
+            throw new AppException(409, "Drug code already exists");
         }
 
         ServiceItem si = serviceItemRepository.findById(request.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("Service item not found"));
+                .orElseThrow(() -> new AppException(404, "Service item not found"));
 
         Drug d = new Drug();
         d.setCode(request.getCode());
@@ -85,15 +87,15 @@ public class DrugServiceImpl implements DrugService {
     @Override
     public DrugDto update(Long id, DrugRequest request) {
         Drug d = drugRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Drug not found"));
+                .orElseThrow(() -> new AppException(404, "Drug not found"));
 
         if (!d.getCode().equals(request.getCode())
                 && drugRepository.existsByCode(request.getCode())) {
-            throw new RuntimeException("Drug code already exists");
+            throw new AppException(409, "Drug code already exists");
         }
 
         ServiceItem si = serviceItemRepository.findById(request.getServiceItemId())
-                .orElseThrow(() -> new RuntimeException("Service item not found"));
+                .orElseThrow(() -> new AppException(404, "Service item not found"));
 
         d.setCode(request.getCode());
         d.setName(request.getName());

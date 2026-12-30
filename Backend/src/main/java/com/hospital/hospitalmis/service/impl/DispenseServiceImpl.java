@@ -1,5 +1,7 @@
 package com.hospital.hospitalmis.service.impl;
 
+import com.hospital.hospitalmis.service.BillingLedger;
+import com.hospital.hospitalmis.dto.exception.AppException;
 import com.hospital.hospitalmis.dto.pharmacy.DispenseCreateRequest;
 import com.hospital.hospitalmis.dto.pharmacy.DispenseDetailDto;
 import com.hospital.hospitalmis.dto.pharmacy.DispenseItemCreateRequest;
@@ -12,8 +14,18 @@ import com.hospital.hospitalmis.service.StaffAccessService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
+
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collector;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -23,24 +35,23 @@ public class DispenseServiceImpl implements DispenseService {
     private final DispenseItemRepository dispenseItemRepository;
     private final StockTransactionRepository stockTransactionRepository;
     private final PrescriptionRepository prescriptionRepository;
-    private final StaffRepository staffRepository;
     private final DrugBatchRepository drugBatchRepository;
     private final StaffAccessService staffAccessService;
+
+    private final BillingLedger ledger;
 
     public DispenseServiceImpl(
             DispenseRepository dispenseRepository,
             DispenseItemRepository dispenseItemRepository,
             StockTransactionRepository stockTransactionRepository,
             PrescriptionRepository prescriptionRepository,
-            StaffRepository staffRepository,
             DrugBatchRepository drugBatchRepository,
-            StaffAccessService staffAccessService
-    ) {
+            StaffAccessService staffAccessService, BillingLedger ledger) {
+        this.ledger = ledger;
         this.dispenseRepository = dispenseRepository;
         this.dispenseItemRepository = dispenseItemRepository;
         this.stockTransactionRepository = stockTransactionRepository;
         this.prescriptionRepository = prescriptionRepository;
-        this.staffRepository = staffRepository;
         this.drugBatchRepository = drugBatchRepository;
         this.staffAccessService = staffAccessService;
     }
@@ -75,8 +86,8 @@ public class DispenseServiceImpl implements DispenseService {
 
         if (d.getPrescription() != null) {
             dto.setPrescriptionId(d.getPrescription().getId());
-            if(d.getPrescription().getEncounter() != null
-            && d.getPrescription().getEncounter().getPatient() != null) {
+            if (d.getPrescription().getEncounter() != null
+                    && d.getPrescription().getEncounter().getPatient() != null) {
                 dto.setPatientCode(d.getPrescription().getEncounter().getPatient().getPatientCode());
                 dto.setPatientName(d.getPrescription().getEncounter().getPatient().getFullName());
             }
@@ -94,116 +105,241 @@ public class DispenseServiceImpl implements DispenseService {
     @Override
     public DispenseDetailDto createDispense(DispenseCreateRequest request) {
 
-        if (request.getItems() == null || request.getItems().isEmpty()) {
-            throw new RuntimeException("Dispense must have at least one item");
-        }
-
-        Prescription prescription = prescriptionRepository.findById(request.getPrescriptionId())
-                .orElseThrow(() -> new RuntimeException("Prescription not found"));
-
+        // BƯỚC 1. Xác định dược sĩ
         Staff pharmacist = staffAccessService.getCurrentPharmacist();
 
-        // 1. Tạo phiếu Dispense
+        // BƯỚC 2. Validate request
+        validateDispenseRequest(request);
+
+        // BƯỚC 3. Kiểm tra đơn thuốc
+        Prescription prescription = getActivePrescription(request.getPrescriptionId());
+
+        ledger.requirePaid(prescription.getEncounter().getId());
+
+        boolean alreadyDispensed = dispenseRepository
+                .findByPrescriptionId(prescription.getId())
+                .stream()
+                .anyMatch(d -> "COMPLETED".equals(d.getStatus()));
+
+        if (alreadyDispensed) {
+            throw new AppException(
+                    409,
+                    "Đơn này đã có phiếu cấp thuốc hoàn tất!");
+        }
+
+        List<DispenseItemCreateRequest> sortedItems = request.getItems()
+                .stream()
+                .sorted(
+                        Comparator.comparing(DispenseItemCreateRequest::getDrugBatchId))
+                .toList();
+        // BƯỚC 4. Lấy ngày hiện tại
+
+        // BƯỚC 5. Chuẩn bị nơi lưu các lô đã kiểm tra
+        Map<Long, DrugBatch> batches = new HashMap<>();
+
+        Map<Long, Long> requested = new HashMap<>();
+
+        for (DispenseItemCreateRequest item : sortedItems) {
+
+            Long batchId = item.getDrugBatchId();
+
+            DrugBatch batch = drugBatchRepository
+                    .findByIdForUpdate(batchId)
+                    .orElseThrow(() -> new AppException(
+                            404,
+                            "Không tìm thấy lô " + batchId));
+
+            batches.put(batchId, batch);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        // BƯỚC 6. Duyệt và kiểm tra từng lô
+        for (DispenseItemCreateRequest item : sortedItems) {
+            Long batchId = item.getDrugBatchId();
+
+            DrugBatch batch = batches.get(item.getDrugBatchId());
+            validateDrugBatch(batch, item.getQuantity(), now.toLocalDate());
+
+            Long drugId = batch.getDrug().getId();
+
+            requested.merge(drugId, item.getQuantity().longValue(), Long::sum);
+        }
+
+        validateDispenseQuantity(prescription, requested);
+
         Dispense dispense = new Dispense();
         dispense.setPrescription(prescription);
         dispense.setPharmacist(pharmacist);
-        dispense.setDispensedAt(LocalDateTime.now());
-        dispense.setStatus("COMPLETED"); // hoặc PENDING tuỳ anh
+        dispense.setDispensedAt(now);
+        dispense.setStatus("COMPLETED");
 
-        Dispense savedDispense = dispenseRepository.save(dispense);
+        Dispense saved = dispenseRepository.save(dispense);
 
-        // 2. Với từng item: kiểm tra tồn kho, trừ kho, tạo DispenseItem + StockTransaction
-        for (DispenseItemCreateRequest itemReq : request.getItems()) {
+        List<DispenseItem> details = new ArrayList<>();
 
-            DrugBatch batch = drugBatchRepository.findById(itemReq.getDrugBatchId())
-                    .orElseThrow(() -> new RuntimeException("DrugBatch not found: " + itemReq.getDrugBatchId()));
+        for (DispenseItemCreateRequest item : request.getItems()) {
+            DrugBatch batch = batches.get(item.getDrugBatchId());
+            int qty = item.getQuantity();
 
-            int qty = itemReq.getQuantity() != null ? itemReq.getQuantity() : 0;
-            if (qty <= 0) {
-                throw new RuntimeException("Quantity must be > 0 for batch " + batch.getId());
-            }
+            batch.setQuantityOnHand(batch.getQuantityOnHand() - qty);
 
-            int onHand = batch.getQuantityOnHand();
-            if (onHand < qty) {
-                throw new RuntimeException("Not enough stock for batch " + batch.getBatchNumber()
-                        + ". On hand: " + onHand + ", requested: " + qty);
-            }
-
-            // Trừ kho trong DrugBatch
-            batch.setQuantityOnHand(onHand - qty);
             drugBatchRepository.save(batch);
 
-            // Tạo dòng DispenseItem
-            DispenseItem di = new DispenseItem();
-            di.setDispense(savedDispense);
-            di.setDrugBatch(batch);
-            di.setQuantity(qty);
-            dispenseItemRepository.save(di);
+            DispenseItem detail = new DispenseItem();
+            detail.setDispense(saved);
+            detail.setDrugBatch(batch);
+            detail.setQuantity(qty);
+            details.add(dispenseItemRepository.save(detail));
 
-            // Ghi StockTransaction OUT (quantity âm theo mô tả DB)
             StockTransaction tx = new StockTransaction();
             tx.setDrugBatch(batch);
             tx.setTxnType("OUT");
-            tx.setQuantity(-qty); // OUT = số âm
-            tx.setTxnTime(LocalDateTime.now());
+            tx.setQuantity(-qty);
+            tx.setTxnTime(now);
             tx.setReferenceType("DISPENSE");
-            tx.setReferenceId(savedDispense.getId());
+            tx.setReferenceId(saved.getId());
 
             stockTransactionRepository.save(tx);
         }
-        // Cập nhật đơn thuốc
+
         prescription.setStatus("DONE");
         prescriptionRepository.save(prescription);
-        // 3. Load lại items để map DTO
-        List<DispenseItem> items = dispenseItemRepository
-                .findAll() // có thể tối ưu bằng custom query theo dispense_id
-                .stream()
-                .filter(di -> di.getDispense().getId().equals(savedDispense.getId()))
-                .toList();
 
-        return toDetailDto(savedDispense, items);
+        return toDetailDto(saved, details);
+    }
+
+    private void validateDispenseQuantity(Prescription prescription, Map<Long, Long> requested) {
+        Map<Long, Long> prescribed = new HashMap<>();
+
+        for (PrescriptionItem line : prescription.getItems()) {
+            if (line == null
+                    || line.getDrug() == null
+                    || line.getDrug().getId() == null
+                    || line.getQuantity() == null
+                    || line.getQuantity() <= 0) {
+                throw new AppException(
+                        409,
+                        "Đơn có dòng thuốc không hợp lệ!");
+            }
+            Long drugId = line.getDrug().getId();
+
+            prescribed.merge(drugId, line.getQuantity().longValue(), Long::sum);
+        }
+        if (!prescribed.equals(requested)) {
+            throw new AppException(409, "Phải cấp đúng thuốc và đủ số lượng của từng thuốc trong đơn!");
+        }
+    }
+
+    private void validateDispenseRequest(DispenseCreateRequest request) {
+        if (request == null || request.getPrescriptionId() == null || request.getPrescriptionId() <= 0) {
+            throw new AppException(400, "Mã đơn thuốc không hợp lệ!");
+        }
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new AppException(400, "Chưa chọn lô thuốc để cấp!");
+        }
+        Set<Long> batchIds = new HashSet<>();
+        for (DispenseItemCreateRequest item : request.getItems()) {
+            if (item == null || item.getDrugBatchId() == null || item.getDrugBatchId() <= 0) {
+                throw new AppException(400, "Mã lô thuốc không hợp lệ!");
+            }
+            if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new AppException(400, "Số lượng cấp phải lớn hơn 0!");
+            }
+            if (!batchIds.add(item.getDrugBatchId())) {
+                throw new AppException(400, "Lô thuốc bị lặp trong yêu cầu!");
+            }
+        }
+    }
+
+    private Prescription getActivePrescription(Long prescriptionId) {
+        Prescription prescription = prescriptionRepository.findByIdForUpdate(prescriptionId)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy đơn thuốc!"));
+
+        Encounter encounter = prescription.getEncounter();
+        if (encounter == null || !Boolean.FALSE.equals(encounter.getIsDeleted())) {
+            throw new AppException(404, "Không tìm thấy lượt khám!");
+        }
+        if (!"COMPLETED".equals(encounter.getStatus())) {
+            throw new AppException(
+                    409,
+                    "Chỉ được cấp thuốc khi lượt khám đã hoàn thành!");
+        }
+        if (!"ACTIVE".equals(prescription.getStatus())) {
+            throw new AppException(409, "Chỉ được cấp thuốc cho đơn ACTIVE!");
+        }
+        if (prescription.getItems() == null || prescription.getItems().isEmpty()) {
+            throw new AppException(409, "Đơn không có thuốc!");
+        }
+        return prescription;
+    }
+
+    private void validateDrugBatch(DrugBatch batch, Integer requestedQuantity, LocalDate today) {
+        if (batch == null || !Boolean.FALSE.equals(batch.getIsDeleted())) {
+            throw new AppException(404, "Không tìm thấy lô thuốc!");
+        }
+        Drug drug = batch.getDrug();
+        if (drug == null || drug.getId() == null || !Boolean.FALSE.equals(drug.getIsDeleted())) {
+            throw new AppException(409, "Lô không liên kết với thuốc đang hoạt động!");
+        }
+        if (batch.getExpiryDate() == null) {
+            throw new AppException(409, "Lô thuốc thiếu hạn sử dụng!");
+        }
+        if (batch.getExpiryDate().isBefore(today)) {
+            throw new AppException(409, "Lô thuốc đã hết hạn!");
+        }
+        // Số lượng yêu cầu đã được kiểm tra ở validateDispenseRequest.
+        if (batch.getQuantityOnHand() == null || batch.getQuantityOnHand() < requestedQuantity) {
+            throw new AppException(409, "Lô thuốc không đủ tồn kho!");
+        }
     }
 
     @Override
     @Transactional(readOnly = true)
     public DispenseDetailDto getById(Long id) {
-        Dispense d = dispenseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Dispense not found"));
+        Dispense d = dispenseRepository.findDetailById(id)
+                .orElseThrow(() -> new AppException(404, "Không tìm thấy phiếu cấp thuốc!"));
         // lazy load items
-        List<DispenseItem> items = d.getId() == null
-                ? List.of()
-                : dispenseItemRepository.findAll().stream()
-                .filter(di -> di.getDispense().getId().equals(d.getId()))
-                .toList();
+        List<DispenseItem> items = dispenseItemRepository.findByDispense_Id(id);
         return toDetailDto(d, items);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DispenseDetailDto> getByPrescription(Long prescriptionId) {
-        List<Dispense> list = dispenseRepository.findByPrescriptionId(prescriptionId);
-        return list.stream()
-                .map(d -> {
-                    List<DispenseItem> items = dispenseItemRepository.findAll().stream()
-                            .filter(di -> di.getDispense().getId().equals(d.getId()))
-                            .toList();
-                    return toDetailDto(d, items);
-                })
-                .toList();
+        List<Dispense> list = dispenseRepository.findDetailsByPrescription_Id(prescriptionId);
+        return mapDispenseDetailDtos(list);
     }
-
 
     @Override
     @Transactional(readOnly = true)
     public List<DispenseDetailDto> getAll() {
-        return dispenseRepository.findAllByOrderByDispensedAtDesc().stream()
-                .map(d -> {
-                    // Lazy load items cho từng phiếu (hoặc bỏ qua items nếu chỉ cần hiện list tóm tắt)
-                    List<DispenseItem> items = dispenseItemRepository.findAll().stream()
-                            .filter(di -> di.getDispense().getId().equals(d.getId()))
-                            .toList();
-                    return toDetailDto(d, items);
-                })
+
+        List<Dispense> dispenses = dispenseRepository
+                .findAllByOrderByDispensedAtDesc();
+
+        return mapDispenseDetailDtos(dispenses);
+    }
+
+    private List<DispenseDetailDto> mapDispenseDetailDtos(List<Dispense> dispenses) {
+        if (dispenses.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> dispensesId = dispenses.stream()
+                .map(Dispense::getId)
+                .toList();
+
+        List<DispenseItem> items = dispenseItemRepository
+                .findByDispense_IdIn(dispensesId);
+        Map<Long, List<DispenseItem>> itemsByDispenseId = items.stream()
+                .collect(
+                        Collectors.groupingBy(
+                                item -> item.getDispense().getId()));
+
+        return dispenses.stream()
+                .map(d -> toDetailDto(
+                        d,
+                        itemsByDispenseId.getOrDefault(d.getId(), List.of())))
                 .toList();
     }
 }
