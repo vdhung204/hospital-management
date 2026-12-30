@@ -1,1 +1,4 @@
 .env
+.hospital-local.properties
+.env.local
+.env.*.local
