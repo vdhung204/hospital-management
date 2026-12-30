@@ -1,7 +1,9 @@
+import { handleError } from '@/utils/errorHandler';
+import { hospitalToday } from '@/utils/hospitalDate';
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, CheckCircle, ChevronRight, ChevronLeft, AlertCircle } from 'lucide-react';
+import { CheckCircle, ChevronRight, ChevronLeft, AlertCircle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { staffService } from '@/services/staffService';
 import { appointmentService } from '@/services/appointmentService';
@@ -38,7 +40,7 @@ const PortalBooking = () => {
                   staffService.getDepartments(),
                   appointmentService.getMyAppointments('upcoming') // Lấy lịch sắp tới để check
               ]);
-              setDepartments(depts);
+              setDepartments(depts.filter((d: Department) => d.code?.toUpperCase() === 'OPD'));
               setMyAppointments(appts);
           } catch (e) { toast.error('Lỗi tải dữ liệu');console.log(e); }
       };
@@ -47,23 +49,28 @@ const PortalBooking = () => {
 
   // 2. Load bác sĩ khi chọn khoa
   useEffect(() => {
+      let active = true;
+      setSelectedDoctor(null);
+      setDoctors([]);
       if (selectedDept) {
           const loadDocs = async () => {
               try {
                 const doctors = await encounterService.getDoctors(selectedDept.id);
-                setDoctors(doctors)
+                if (active) setDoctors(doctors);
                   
-                  setSelectedDoctor(null);
+
               } catch (e) { console.error(e); }
           };
           loadDocs();
       } else {
           setDoctors([]);
       }
+      return () => { active = false; };
   }, [selectedDept]);
 
   // 3. Load Slot & Check trùng ngày
   useEffect(() => {
+      let active = true;
       // Reset trạng thái
       setTimeSlots([]);
       setIsDuplicateDate(false);
@@ -71,9 +78,9 @@ const PortalBooking = () => {
 
       if (selectedDoctor && selectedDate) {
           // A. Check trùng ngày trước khi gọi API slot
-          const checkDate = new Date(selectedDate).toDateString();
+          const checkDate = selectedDate;
           const hasDuplicate = myAppointments.some(appt => 
-              new Date(appt.scheduledAt).toDateString() === checkDate && appt.status !== 'CANCELLED'
+              appt.scheduledAt.slice(0, 10) === checkDate && appt.status !== 'CANCELLED'
           );
 
           if (hasDuplicate) {
@@ -85,7 +92,7 @@ const PortalBooking = () => {
           const loadSlots = async () => {
               try {
                   const slots = await appointmentService.getSlots(selectedDoctor.id, selectedDate);
-                  setTimeSlots(slots);
+                  if (active) setTimeSlots(slots);
               } catch (e) {
                   console.error(e);
                   toast.error("Không tải được lịch trống");
@@ -93,24 +100,15 @@ const PortalBooking = () => {
           };
           loadSlots();
       }
+      return () => { active = false; };
   }, [selectedDoctor, selectedDate, myAppointments]);
 
-  // Hàm chọn bác sĩ mặc định (Xử lý Type cho object tự tạo)
-  const handleSelectDefaultDoctor = () => {
-      if (doctors.length > 0) {
-          const defaultDoc: Doctor = {
-              ...doctors[0], 
-              fullName: 'Bác sĩ trực (Mặc định)'
-          };
-          setSelectedDoctor(defaultDoc);
-      }
-  };
   // --- HANDLERS ---
   const handleNext = () => setStep(prev => prev + 1);
   const handleBack = () => setStep(prev => prev - 1);
 
   const handleSubmit = async () => {
-      if (!selectedDate || !selectedTime) return toast.warning('Vui lòng chọn thời gian!');
+      if (!selectedDoctor || !selectedDate || !selectedTime || !timeSlots.includes(selectedTime)) return toast.warning('Vui lòng chọn thời gian!');
       
       setLoading(true);
       try {
@@ -126,8 +124,10 @@ const PortalBooking = () => {
           toast.success('Đặt lịch thành công!');
           navigate('/portal/dashboard');
       } catch (error) {
-          toast.error('Lỗi đặt lịch. Vui lòng thử lại.');
-          console.log(error);
+          handleError(error, 'Lỗi đặt lịch. Vui lòng thử lại.');
+          setSelectedTime('');
+          setSelectedDate('');
+          setStep(2);
       } finally {
           setLoading(false);
       }
@@ -186,27 +186,11 @@ const PortalBooking = () => {
                               </div>
                           ) : (
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                  {/* Tùy chọn Bác sĩ mặc định */}
-                                  <div 
-                                      onClick={handleSelectDefaultDoctor} 
-                                      className={`p-3 border rounded-xl cursor-pointer flex items-center gap-3 ${
-                                          selectedDoctor?.fullName === 'Bác sĩ trực (Mặc định)'
-                                          ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-500' 
-                                          : 'border-slate-200'
-                                      }`}
-                                  >
-                                      <div className="w-10 h-10 bg-slate-200 rounded-full flex items-center justify-center text-slate-500"><User size={20}/></div>
-                                      <div>
-                                          <p className="font-bold text-sm text-slate-700">Bác sĩ ngẫu nhiên</p>
-                                          <p className="text-xs text-slate-500">Do bệnh viện sắp xếp</p>
-                                      </div>
-                                  </div>
-
                                   {doctors.map(doc => (
                                       <div key={doc.id} 
                                           onClick={() => setSelectedDoctor(doc)}
                                           className={`p-3 border rounded-xl cursor-pointer flex items-center gap-3 ${
-                                              selectedDoctor?.id === doc.id && selectedDoctor.fullName !== 'Bác sĩ trực (Mặc định)'
+                                              selectedDoctor?.id === doc.id
                                               ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-500' 
                                               : 'border-slate-200 hover:bg-slate-50'
                                           }`}
@@ -236,7 +220,7 @@ const PortalBooking = () => {
                           type="date" 
                           className={`w-full p-3 border rounded-xl outline-none font-medium text-slate-700 ${isDuplicateDate ? 'border-red-300 bg-red-50 focus:border-red-500' : 'border-slate-300 focus:border-teal-500'}`}
                           value={selectedDate}
-                          min={new Date().toISOString().split('T')[0]}
+                          min={hospitalToday()}
                           onChange={(e) => setSelectedDate(e.target.value)}
                       />
                       

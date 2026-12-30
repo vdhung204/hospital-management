@@ -1,29 +1,34 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Calendar, MapPin, Activity, FileText, FlaskConical, Pill, DollarSign } from 'lucide-react';
-import { toast } from 'react-toastify';
+import type { PortalVisitDetail } from '@/types/Encounter';
+import { handleError } from '@/utils/errorHandler';
 import { encounterService } from '@/services/encounterService';
 
 const PortalHistoryDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<PortalVisitDetail | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     const loadDetail = async () => {
         try {
             const res = await encounterService.getDetailForPatient(Number(id));
-            setData(res);
+            if (active) setData(res);
         } catch (e) {
-            toast.error('Không tìm thấy hồ sơ');
+            if (!active) return;
+            handleError(e, 'Không tải được hồ sơ.');
             navigate('/portal/history');
         } finally {
-            setLoading(false);
+            if (active) setLoading(false);
         }
     };
     loadDetail();
-  }, [id]);
+    return () => { active = false; };
+  }, [id, navigate]);
 
   if (loading) return <div className="p-10 text-center text-slate-500">Đang tải hồ sơ...</div>;
   if (!data) return null;
@@ -83,9 +88,9 @@ const PortalHistoryDetail = () => {
 
           <div className="space-y-4">
               {/* Danh sách bệnh */}
-              {data.diagnoses?.length > 0 ? (
+              {data.diagnoses?.length ? (
                   <div className="space-y-2">
-                      {data.diagnoses.map((diag: any) => (
+                      {data.diagnoses.map((diag) => (
                           <div key={diag.id} className="flex items-start gap-2">
                               <span className={`px-2 py-0.5 rounded text-xs font-bold ${diag.primary ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
                                   {diag.primary ? 'Chính' : 'Phụ'}
@@ -100,10 +105,10 @@ const PortalHistoryDetail = () => {
               ) : <p className="text-slate-400 italic">Chưa có kết luận chẩn đoán.</p>}
 
               {/* Lời dặn / Ghi chú */}
-              {data.notes?.length > 0 && (
+              {!!data.notes?.length && (
                   <div className="mt-4 pt-4 border-t border-slate-100">
                       <p className="text-sm font-bold text-slate-500 mb-2">Ghi chú bác sĩ:</p>
-                      {data.notes.map((note: any) => (
+                      {data.notes.map((note) => (
                           <div key={note.id} className="bg-yellow-50 p-3 rounded-lg text-sm text-slate-700 mb-2">
                               {note.content}
                           </div>
@@ -114,13 +119,17 @@ const PortalHistoryDetail = () => {
       </div>
 
       {/* 3. ĐƠN THUỐC (Prescription) */}
-      {data.prescriptions?.length > 0 && (
+      {!!data.prescriptions?.length && (
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
               <h3 className="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2">
                   <Pill className="text-green-600"/> Đơn thuốc
               </h3>
-              <div className="overflow-x-auto">
+              {data.prescriptions.map(rx => (
+                <div key={rx.id} className="overflow-x-auto mb-4">
                   <table className="w-full text-left text-sm">
+                      <caption className="text-left font-semibold pb-2">
+                          Đơn #{rx.id} · {rx.status === 'CANCELLED' ? 'Đã hủy' : rx.status}
+                      </caption>
                       <thead className="bg-slate-50 text-slate-500 font-bold uppercase">
                           <tr>
                               <th className="p-3 rounded-l-lg">Tên thuốc</th>
@@ -129,32 +138,33 @@ const PortalHistoryDetail = () => {
                           </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                          {data.prescriptions[0].items.map((item: any) => (
+                          {rx.items.map((item) => (
                               <tr key={item.id}>
                                   <td className="p-3 font-medium text-slate-700">
                                       {item.drugName} <span className="text-xs text-slate-400 font-normal">({item.strength})</span>
                                   </td>
-                                  <td className="p-3 text-center font-bold">{item.quantity} <span className="text-xs font-normal">{item.form || 'Viên'}</span></td>
+                                  <td className="p-3 text-center font-bold">{item.quantity} <span className="text-xs font-normal">{item.form || ''}</span></td>
                                   <td className="p-3 text-slate-600">{item.dose}, {item.frequency}</td>
                               </tr>
                           ))}
                       </tbody>
                   </table>
-              </div>
+                </div>
+              ))}
           </div>
       )}
 
       {/* 4. KẾT QUẢ CẬN LÂM SÀNG (Labs & Imaging) */}
-      {data.orders?.length > 0 && (
+      {!!data.orders?.length && (
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
               <h3 className="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2">
                   <FlaskConical className="text-purple-600"/> Kết quả Xét nghiệm & CĐHA
               </h3>
 
               <div className="space-y-4">
-                  {data.orders.map((order: any) => (
+                  {data.orders.map((order) => (
                       <div key={order.id}>
-                          {order.items.map((item: any) => (
+                          {order.items.map((item) => (
                               <div key={item.id} className="border border-slate-200 rounded-xl overflow-hidden mb-3">
                                   <div className="bg-slate-50 p-3 font-bold text-slate-700 border-b border-slate-200 flex justify-between">
                                       <span>{item.serviceItemName || item.labTestName || item.imagingProcedureName}</span>
@@ -165,16 +175,16 @@ const PortalHistoryDetail = () => {
 
                                   <div className="p-3">
                                       {/* Lab Results */}
-                                      {item.labResults?.length > 0 && (
+                                      {!!item.labResults?.length && (
                                           <table className="w-full text-sm">
                                               <tbody>
-                                                  {item.labResults.map((res: any) => (
+                                                  {item.labResults.map((res) => (
                                                       <tr key={res.id} className="border-b border-dashed border-slate-100 last:border-0">
                                                           <td className="py-2 text-slate-600">{res.parameterName}</td>
                                                           <td className="py-2 font-bold text-right">
                                                               {res.resultValue} {res.unit}
                                                               {/* Cảnh báo chỉ số bất thường */}
-                                                              {['H','L'].includes(res.abnormalFlag) && (
+                                                              {['H','L'].includes(res.abnormalFlag ?? '') && (
                                                                   <span className="ml-2 text-xs bg-red-100 text-red-600 px-1.5 py-0.5 rounded font-bold">{res.abnormalFlag}</span>
                                                               )}
                                                           </td>
@@ -185,7 +195,7 @@ const PortalHistoryDetail = () => {
                                       )}
 
                                       {/* Imaging Results */}
-                                      {item.imagingResults?.length > 0 && (
+                                      {!!item.imagingResults?.length && (
                                           <div className="text-sm text-slate-700">
                                               <p><span className="font-bold">Kết luận:</span> {item.imagingResults[0].impression}</p>
                                               {item.imagingResults[0].viewerUrl && (
@@ -208,15 +218,15 @@ const PortalHistoryDetail = () => {
       )}
 
       {/* 5. CHI PHÍ (Invoice) - Optional */}
-      {data.invoices?.length > 0 && (
+      {!!data.invoices?.length && (
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
               <h3 className="font-bold text-lg text-slate-800 mb-4 flex items-center gap-2">
                   <DollarSign className="text-teal-600"/> Chi phí khám chữa bệnh
               </h3>
               <div className="flex justify-between items-center bg-teal-50 p-4 rounded-xl border border-teal-100">
-                  <span className="text-slate-600 font-medium">Tổng thanh toán</span>
+                  <span className="text-slate-600 font-medium">Tổng giá trị hóa đơn sau giảm giá</span>
                   <span className="text-2xl font-bold text-teal-700">
-                      {data.invoices.reduce((acc: number, inv: any) => acc + inv.netAmount, 0).toLocaleString('vi-VN')} đ
+                      {data.invoices.reduce((acc: number, inv) => acc + inv.netAmount, 0).toLocaleString('vi-VN')} đ
                   </span>
               </div>
           </div>

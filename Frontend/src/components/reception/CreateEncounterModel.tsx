@@ -1,15 +1,15 @@
+import { handleError } from '@/utils/errorHandler';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { X, Stethoscope } from 'lucide-react';
 import { encounterService } from '../../services/encounterService';
 import type { Department, EncounterCreateRequest, Staff } from '@/types/Encounter';
-import { AxiosError } from 'axios';
 
 interface Props {
   patientId: number;
   patientName: string;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (encounterId: number) => void;
 }
 
 const CreateEncounterModal = ({ patientId, patientName, onClose, onSuccess }: Props) => {
@@ -34,28 +34,7 @@ const CreateEncounterModal = ({ patientId, patientName, onClose, onSuccess }: Pr
           setFormData(prev => ({ ...prev, departmentId: depts[0].id }));
         }
       } catch (error) {
-        console.error(error);
-        if (error instanceof AxiosError) {
-                // 1. Lỗi do Server trả về (VD: 400 Bad Request, 401 Unauthorized, 500 Internal Server Error)
-                // Lúc này error.response CÓ dữ liệu
-                if (error.response) {
-                    // Lấy message từ Backend trả về (như bạn đã làm)
-                    const message = error.response.data?.message || 'Lỗi !';
-                    toast.error(message);
-                } 
-                // 2. Lỗi không nhận được phản hồi (Network Error, Server Down, CORS)
-                // Lúc này error.request có, nhưng error.response thì KHÔNG
-                else if (error.request) {
-                    toast.error('Không thể kết nối đến Server. Vui lòng kiểm tra đường truyền!');
-                } 
-                // 3. Lỗi khi setup request (ít gặp)
-                else {
-                    toast.error('Lỗi!');
-                }
-            } else {
-                // Lỗi logic code JS (VD: biến undefined...)
-                toast.error('Đã xảy ra lỗi không xác định.');
-            }
+        handleError(error, 'Không tải được danh mục khám.');
       }
     };
     loadData();
@@ -80,37 +59,12 @@ const handleSubmit = async (e: React.FormEvent) => {
 
     setLoading(true);
     try {
-        await encounterService.create(formData);
+        const created = await encounterService.create(formData);
         toast.success(`Đã đăng ký khám cho BN ${patientName}`);
-        onSuccess();
+        onSuccess(created.id);
         onClose();
     } catch (error) {
-        console.error("Lỗi chi tiết:", error);
-
-        // --- BẮT ĐẦU ĐOẠN XỬ LÝ LỖI CHI TIẾT ---
-        if (error instanceof AxiosError) {
-            // 1. Lỗi từ Backend trả về (có response)
-            if (error.response) {
-                // Spring Boot thường trả về object lỗi dạng { status, error, message... }
-                // Ta ưu tiên lấy field 'message'
-                // Dấu ?. giúp tránh lỗi nếu data null
-                const apiMessage = (error.response.data )?.message || 'Lỗi xử lý từ Server';
-                toast.error(apiMessage);
-            } 
-            // 2. Lỗi mạng / Server không phản hồi (không có response)
-            else if (error.request) {
-                toast.error('Không thể kết nối Server (Network Error)');
-            } 
-            // 3. Lỗi khác
-            else {
-                toast.error('Lỗi không xác định khi gửi yêu cầu');
-            }
-        } else {
-            // Lỗi Code JS (không phải lỗi API)
-            toast.error('Đã xảy ra lỗi hệ thống (Client Error)');
-        }
-        // --- KẾT THÚC ---
-        
+      handleError(error, 'Không tạo được lượt khám.');
     } finally {
         setLoading(false);
     }
@@ -190,7 +144,7 @@ const handleSubmit = async (e: React.FormEvent) => {
               <select 
                 className="w-full rounded-lg border border-gray-300 p-2.5 outline-none focus:ring-2 focus:ring-primary-500"
                 value={formData.departmentId}
-                onChange={(e) => setFormData({...formData, departmentId: Number(e.target.value)})}
+                onChange={(e) => setFormData({...formData, departmentId: Number(e.target.value), doctorId: 0})}
               >
                 {departments.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>

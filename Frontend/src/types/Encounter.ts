@@ -93,3 +93,34 @@ export const NOTE_TYPES = [
     { code: 'GENERAL', label: 'Diễn biến / Ghi chú thường' },
     { code: 'NURSING', label: 'Phiếu chăm sóc (Điều dưỡng)' }
 ];
+export interface PortalVisit {
+  id: number;
+  visitDate: string;
+  status: string;
+  doctorName?: string | null;
+  departmentName?: string | null;
+  encounterType?: string | null;
+}
+
+interface PortalOrderItem {
+  id: number;
+  status: string;
+  serviceItemName?: string;
+  labTestName?: string;
+  imagingProcedureName?: string;
+  labResults?: {
+    id: number;
+    parameterName: string;
+    resultValue: string;
+    unit?: string;
+    abnormalFlag?: string | null;
+  }[];
+  imagingResults?: { impression: string; viewerUrl?: string }[];
+}
+
+export interface PortalVisitDetail extends EncounterDetail {
+  department?: { name: string } | null;
+  diagnoses?: { id: number; primary: boolean; icd10Code: string; icd10Name: string }[];
+  orders?: { id: number; items: PortalOrderItem[] }[];
+  invoices?: { id: number; netAmount: number }[];
+}

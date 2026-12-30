@@ -30,11 +30,3 @@ export interface PortalAppointment {
     status: string;
     reason?: string;
 }
-
-export interface PortalEncounterSummary {
-    id: number;
-    visitDate: string;
-    diagnosis?: string; // Tên bệnh chính
-    departmentName: string;
-    doctorName: string;
-}

@@ -15,7 +15,7 @@ export const appointmentService = {
 
     // Gọi API check-in vừa thêm ở Backend
     checkIn: async (id: number) => {
-        const res = await axiosClient.post(`/appointments/${id}/check-in`);
+        const res = await axiosClient.post<number>(`/appointments/${id}/check-in`);
         return res.data; // Trả về encounterId
     },
 

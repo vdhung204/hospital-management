@@ -1,3 +1,4 @@
+import type { PortalVisit, PortalVisitDetail } from '@/types/Encounter';
 
 import axiosClient from '../api/axiosClient';
 import type { Department, EncounterCreateRequest, EncounterDetail, EncounterResponse, EncounterVitalsUpdate } from '@/types/Encounter';
@@ -5,7 +6,7 @@ import type { Doctor } from '@/types/Doctor';
 
 export const encounterService = {
   create: async (data: EncounterCreateRequest) => {
-    const response = await axiosClient.post('/encounters', data);
+    const response = await axiosClient.post<EncounterResponse>('/encounters', data);
     return response.data;
   },
   getDepartments: async () => {
@@ -51,12 +52,12 @@ export const encounterService = {
 
     // PORTAL
     getHistory: async () => {
-        const res = await axiosClient.get('/portal/encounters');
+        const res = await axiosClient.get<PortalVisit[]>('/portal/encounters');
         return res.data;
     },
     // Lấy chi tiết lịch sử khám 
     getDetailForPatient: async (id: number) => {
-        const res = await axiosClient.get(`/portal/encounters/${id}`);
+        const res = await axiosClient.get<PortalVisitDetail>(`/portal/encounters/${id}`);
         return res.data;
     }
 };

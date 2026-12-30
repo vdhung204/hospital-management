@@ -1,3 +1,4 @@
+import VisitSlip from '@/components/reception/VisitSlip';
 
 import React, { useEffect, useState } from 'react';
 import { patientService } from '../../services/patientService';
@@ -5,11 +6,12 @@ import type { Patient, PatientRequest } from '../../types/Patient';
 import CreateEncounterModal from '../../components/reception/CreateEncounterModel';
 import { Plus, Search, Edit2, Trash2, X, Stethoscope, Users, Activity, Calendar } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { AxiosError } from 'axios';
 import InsuranceCardManager from '@/components/patients/InsuranceCardManager';
 import { handleError } from '@/utils/errorHandler';
+import IssueActivationCode from '@/components/patients/IssueActivationCode';
 
 const PatientPage = () => {
+  const [slip, setSlip] = useState<{ id: number; name: string } | null>(null);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -41,23 +43,7 @@ const PatientPage = () => {
       const data = await patientService.getAll();
       setPatients(data);
     } catch (error) {
-      console.log(error)
-      if (error instanceof AxiosError) {
-        if (error.response) {
-          const apiMessage = error.response.data?.message || 'Lỗi xử lý từ Server';
-          toast.error(apiMessage);
-        }
-        else if (error.request) {
-          toast.error('Không thể kết nối Server (Network Error)');
-        }
-        else {
-          toast.error('Lỗi không xác định khi gửi yêu cầu');
-        }
-      } else {
-        // Trong môi trường preview, lỗi có thể xảy ra do service mock, nên toast nhẹ nhàng hơn
-        console.error('System Error:', error); 
-        // toast.error('Đã xảy ra lỗi hệ thống'); 
-      }
+      handleError(error, 'Không tải được danh sách bệnh nhân.');
     } finally {
       setLoading(false);
     }
@@ -150,6 +136,7 @@ const PatientPage = () => {
   return (
     <div className="space-y-6 font-sans animate-fade-in p-4 bg-slate-50 min-h-screen">
       
+      {slip && <VisitSlip {...slip} close={() => setSlip(null)} />}
       {/* --- STATS CARDS --- */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
          <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-100 flex items-center justify-between transition-transform hover:-translate-y-1">
@@ -267,6 +254,7 @@ const PatientPage = () => {
                         >
                            <Stethoscope size={18} />
                         </button>
+                        <IssueActivationCode patient={patient} />
                         <button 
                            onClick={() => openModal(patient)}
                            className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-all"
@@ -386,7 +374,8 @@ const PatientPage = () => {
           patientId={selectedPatientForExam.id}
           patientName={selectedPatientForExam.fullName}
           onClose={() => setSelectedPatientForExam(null)}
-          onSuccess={() => {
+          onSuccess={id => {
+            setSlip({ id, name: selectedPatientForExam.fullName });
             toast.info('Đã chuyển bệnh nhân vào hàng đợi.');
           }}
         />

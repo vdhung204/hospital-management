@@ -1,22 +1,33 @@
+import { getErrorMessage } from '@/utils/errorHandler';
+import { encounterService } from '@/services/encounterService';
+import type { PortalVisit } from '@/types/Encounter';
 import { useEffect, useState } from 'react';
 import { Calendar, Clock, Activity, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import axiosClient from '@/api/axiosClient'; // Hoặc dùng service riêng
-import type { PortalAppointment, PortalEncounterSummary } from '@/types/Portal';
+import axiosClient from '@/api/axiosClient';
+import type { PortalAppointment } from '@/types/Portal';
 
 const PortalDashboard = () => {
   const navigate = useNavigate();
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
-  const [lastEncounter, setLastEncounter] = useState<PortalEncounterSummary| null>(null);
+  const [lastEncounter, setLastEncounter] = useState<PortalVisit | null>(null);
+
+  const [appointmentError, setAppointmentError] = useState('');
+  const [historyError, setHistoryError] = useState('');
 
   useEffect(() => {
-    const loadData = async () => {
-       const appts = await axiosClient.get('/portal/appointments');
-       const history = await axiosClient.get('/portal/encounters');
-       setAppointments(appts.data);
-       setLastEncounter(history.data[0]); // Lấy cái mới nhất
-    };
-    loadData();
+    let active = true;
+    axiosClient.get<PortalAppointment[]>('/portal/appointments')
+      .then(({ data }) => { if (active) setAppointments(data); })
+      .catch(error => {
+        if (active) setAppointmentError(getErrorMessage(error, 'Không tải được lịch hẹn.'));
+      });
+    encounterService.getHistory()
+      .then(history => { if (active) setLastEncounter(history[0] ?? null); })
+      .catch(error => {
+        if (active) setHistoryError(getErrorMessage(error, 'Không tải được lịch sử khám.'));
+      });
+    return () => { active = false; };
   }, []);
 
   return (
@@ -45,7 +56,7 @@ const PortalDashboard = () => {
               <span className="text-xs text-blue-600 font-bold cursor-pointer" onClick={()=>navigate('/portal/appointments')}>Xem tất cả</span>
            </div>
            
-           {appointments.length > 0 ? (
+           {appointmentError ? <p role="alert">{appointmentError}</p> : appointments.length > 0 ? (
               <div className="space-y-3">
                  {appointments.slice(0, 2).map((apt, idx) => (
                     <div key={idx} className="flex gap-4 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
@@ -77,13 +88,13 @@ const PortalDashboard = () => {
               <span className="text-xs text-teal-600 font-bold cursor-pointer" onClick={()=>navigate('/portal/history')}>Chi tiết</span>
            </div>
 
-           {lastEncounter ? (
+           {historyError ? <p role="alert">{historyError}</p> : lastEncounter ? (
               <div className="relative">
                  <div className="absolute left-2 top-0 bottom-0 w-0.5 bg-slate-200"></div>
                  <div className="relative pl-6 pb-4">
                     <div className="absolute left-0 top-1 w-4 h-4 rounded-full bg-teal-500 border-2 border-white shadow"></div>
                     <p className="text-sm font-bold text-slate-500">{new Date(lastEncounter.visitDate).toLocaleDateString('vi-VN')}</p>
-                    <h4 className="font-bold text-lg text-slate-800 mt-1">{lastEncounter.diagnosis || 'Chưa có chẩn đoán'}</h4>
+                    <h4 className="font-bold text-lg text-slate-800 mt-1">{'Lượt khám #' + lastEncounter.id}</h4>
                     <p className="text-sm text-slate-600">{lastEncounter.departmentName}</p>
                     
                     <div className="mt-3 flex gap-2">

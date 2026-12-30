@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreditCard, Plus, Trash2, Edit2, AlertCircle, X } from 'lucide-react';
+import { handleError } from '@/utils/errorHandler';
 import { toast } from 'react-toastify';
 import { patientService } from '@/services/patientService'; // Nhớ import đúng
 import { type InsuranceCard } from '@/types/Patient';
@@ -11,7 +12,7 @@ interface Props {
 const InsuranceCardManager = ({ patientId }: Props) => {
     const [cards, setCards] = useState<InsuranceCard[]>([]);
     const [loading, setLoading] = useState(false);
-    
+
     // State cho Modal
     const [showModal, setShowModal] = useState(false);
     const [editingCard, setEditingCard] = useState<InsuranceCard | null>(null);
@@ -24,18 +25,27 @@ const InsuranceCardManager = ({ patientId }: Props) => {
         isPrimary: true
     });
 
-    useEffect(() => {
-        if (patientId) loadCards();
+    const pending = useRef<AbortController | null>(null);
+    const loadCards = useCallback(async () => {
+      pending.current?.abort();
+      const request = new AbortController();
+      pending.current = request;
+      setLoading(true);
+      try {
+        const data = await patientService.getInsuranceCards(patientId, request.signal);
+        if (!request.signal.aborted) setCards(data);
+      } catch (error) {
+        if (!request.signal.aborted) handleError(error, 'Không tải được thẻ bảo hiểm.');
+      } finally {
+        if (!request.signal.aborted) setLoading(false);
+      }
     }, [patientId]);
 
-    const loadCards = async () => {
-        setLoading(true);
-        try {
-            const data = await patientService.getInsuranceCards(patientId);
-            setCards(data);
-        } catch (e) { console.error(e); } 
-        finally { setLoading(false); }
-    };
+    useEffect(() => {
+      setCards([]);
+      void loadCards();
+      return () => pending.current?.abort();
+    }, [loadCards]);
 
     // Mở modal thêm mới
     const handleAddNew = () => {
@@ -88,8 +98,8 @@ const InsuranceCardManager = ({ patientId }: Props) => {
             await patientService.deleteInsuranceCard(patientId, id);
             toast.success('Đã xóa thẻ');
             loadCards();
-        } catch (e) 
-        { 
+        } catch (e)
+        {
             toast.error('Lỗi xóa thẻ');
             console.log(e);
         }
@@ -110,7 +120,7 @@ const InsuranceCardManager = ({ patientId }: Props) => {
             </div>
 
             <div className="space-y-3">
-                {loading ? <p className="text-gray-400 text-sm text-center">Đang tải...</p> : 
+                {loading ? <p className="text-gray-400 text-sm text-center">Đang tải...</p> :
                  cards.length === 0 ? <p className="text-gray-400 text-sm italic text-center py-4 bg-gray-50 rounded-lg">Chưa có thẻ bảo hiểm nào</p> :
                  cards.map(card => (
                     <div key={card.id} className={`p-4 rounded-xl border relative group transition-all ${
@@ -179,7 +189,7 @@ const InsuranceCardManager = ({ patientId }: Props) => {
                                 <div>
                                     <label className="block text-sm font-bold text-gray-700 mb-1">Là thẻ chính?</label>
                                     <select className="w-full p-2.5 border rounded-lg bg-white outline-none"
-                                        value={formData.isPrimary ? 'true' : 'false'} 
+                                        value={formData.isPrimary ? 'true' : 'false'}
                                         onChange={e => setFormData({...formData, isPrimary: e.target.value === 'true'})}>
                                         <option value="true">Có</option>
                                         <option value="false">Không</option>

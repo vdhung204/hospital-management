@@ -1,6 +1,6 @@
-import axios from "axios";
+import axios from "./axiosClient";
 
-const API_URL = "http://localhost:8080/api/patients"; // sửa theo backend của anh
+const API_URL = "/patients";
 
 export interface PatientPayload {
   patientCode: string;

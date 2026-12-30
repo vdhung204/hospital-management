@@ -1,3 +1,6 @@
+import VisitSlip from '@/components/reception/VisitSlip';
+import { handleError } from '@/utils/errorHandler';
+import { hospitalToday } from '@/utils/hospitalDate';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { 
@@ -28,14 +31,15 @@ interface AppointmentFormState {
 
 const AppointmentPage = () => {
   // --- DATA STATES ---
+  const [slip, setSlip] = useState<{ id: number; name: string } | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
   // --- FILTER STATES ---
   const [filters, setFilters] = useState({
       keyword: '',        
-      fromDate: new Date().toISOString().split('T')[0], 
-      toDate: new Date().toISOString().split('T')[0],   
+      fromDate: hospitalToday(),
+      toDate: hospitalToday(),
       status: '',           
       doctorId: ''        
   });
@@ -49,8 +53,8 @@ const AppointmentPage = () => {
   const [showModal, setShowModal] = useState<boolean>(false);
   const [formData, setFormData] = useState<AppointmentFormState>({
       patientId: '', departmentId: '', doctorId: '',
-      scheduledDate: new Date().toISOString().split('T')[0],
-      scheduledTime: '08:00'
+      scheduledDate: hospitalToday(),
+      scheduledTime: ''
   });
   const [availableSlots, setAvailableSlots] = useState<string[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -72,25 +76,29 @@ const AppointmentPage = () => {
       initMasterData();
   }, []);
 
+  const [refreshSlots, setRefreshSlots] = useState(0);
   useEffect(() => {
+    let active = true;
+    setAvailableSlots([]);
     if (showModal && formData.doctorId && formData.scheduledDate) {
       const fetchSlots = async () => {
         setLoadingSlots(true);
         try {
           const slots = await appointmentService.getSlots(Number(formData.doctorId), formData.scheduledDate);
-          setAvailableSlots(slots);
+          if (active) setAvailableSlots(slots);
         } catch (error) {
           console.error(error);
-          setAvailableSlots([]); // Reset nếu lỗi
+          if (active) setAvailableSlots([]);
         } finally {
-          setLoadingSlots(false);
+          if (active) setLoadingSlots(false);
         }
       };
       fetchSlots();
     } else {
       setAvailableSlots([]); // Reset nếu chưa chọn đủ
     }
-  }, [formData.doctorId, formData.scheduledDate, showModal]);
+    return () => { active = false; };
+  }, [formData.doctorId, formData.scheduledDate, showModal, refreshSlots]);
   // --- LOAD DANH SÁCH---
   const loadAppointments = useCallback(async () => {
       setLoading(true);
@@ -123,19 +131,18 @@ const AppointmentPage = () => {
 
   // --- HANDLERS ---
   const handleCheckIn = async (appt: Appointment) => {
-      const apptDate = new Date(appt.scheduledAt);
-      const today = new Date();
-      if (apptDate.getDate() !== today.getDate() || apptDate.getMonth() !== today.getMonth()) {
+      if (appt.scheduledAt.slice(0, 10) !== hospitalToday()) {
           toast.warning('Chỉ có thể tiếp đón lịch hẹn của ngày hôm nay!');
           return;
       }
 
       if (!window.confirm(`Tiếp đón bệnh nhân ${appt.patientName}?`)) return;
       try {
-          await appointmentService.checkIn(appt.id);
+          const id = await appointmentService.checkIn(appt.id);
+          setSlip({ id, name: appt.patientName });
           toast.success('Đã tạo hồ sơ khám thành công!');
           loadAppointments(); 
-      } catch (e) { toast.error('Lỗi tiếp đón');console.log(e); }
+      } catch (e) { handleError(e, 'Lỗi tiếp đón'); loadAppointments(); }
   };
 
   const handleCancel = async (id: number) => {
@@ -152,8 +159,12 @@ const AppointmentPage = () => {
       try {
           if(!formData.patientId) return toast.warning("Vui lòng chọn bệnh nhân");
           
+          if (!formData.departmentId || !formData.doctorId || !formData.scheduledDate
+              || !availableSlots.includes(formData.scheduledTime) || loadingSlots) {
+              return toast.warning('Hãy chọn khoa, bác sĩ và một giờ còn trống.');
+          }
           // Check quá khứ
-          const inputDateTime = new Date(`${formData.scheduledDate}T${formData.scheduledTime}`);
+          const inputDateTime = new Date(`${formData.scheduledDate}T${formData.scheduledTime}+07:00`);
           if (inputDateTime < new Date()) return toast.warning("Không thể đặt lịch trong quá khứ!");
 
           const isoDateTime = `${formData.scheduledDate}T${formData.scheduledTime}:00`;
@@ -179,12 +190,15 @@ const AppointmentPage = () => {
           }
           
           setFormData(prev => ({...prev, patientId: ''}));
-      } catch (e) { toast.error('Lỗi tạo lịch hẹn');console.log(e); }
+      } catch (e) { handleError(e, 'Lỗi tạo lịch hẹn');
+          setFormData(prev => ({...prev, scheduledTime: ''}));
+          setRefreshSlots(n => n + 1); }
   };
 
   return (
     <div className="p-6 bg-slate-50 min-h-screen font-sans">
       
+      {slip && <VisitSlip {...slip} close={() => setSlip(null)} />}
       {/* HEADER */}
       <div className="flex justify-between items-center mb-6">
           <div>
@@ -195,7 +209,7 @@ const AppointmentPage = () => {
           </div>
           <button 
               onClick={() => {
-                  setFormData(prev => ({...prev, patientId: '', scheduledDate: new Date().toISOString().split('T')[0] }));
+                  setFormData(prev => ({...prev, patientId: '', scheduledTime: '', scheduledDate: hospitalToday() }));
                   setShowModal(true);
               }} 
               className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 shadow-lg transition-transform active:scale-95"
@@ -256,8 +270,8 @@ const AppointmentPage = () => {
               <button 
                   onClick={() => setFilters({
                       keyword: '', doctorId: '', status: '',
-                      fromDate: new Date().toISOString().split('T')[0],
-                      toDate: new Date().toISOString().split('T')[0]
+                      fromDate: hospitalToday(),
+                      toDate: hospitalToday()
                   })}
                   className="w-full p-2 border border-slate-300 rounded-lg text-slate-500 hover:bg-slate-50 flex justify-center"
                   title="Đặt lại bộ lọc"
@@ -319,45 +333,12 @@ const AppointmentPage = () => {
                               </div>
 
                               {/* Action Column */}
-                              {/* <div className="flex gap-3">
-                                  {isWaiting ? (
-                                      <>
-                                          {isToday ? (
-                                              <button onClick={() => handleCheckIn(appt)} 
-                                                  className="px-5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-bold shadow-sm flex items-center gap-2 transition-transform active:scale-95">
-                                                  <CheckCircle size={18}/> Tiếp đón
-                                              </button>
-                                          ) : (
-                                              <span className="px-3 py-2 bg-gray-100 text-gray-500 rounded-lg text-xs font-bold border">
-                                                  Chưa đến ngày
-                                              </span>
-                                          )}
-                                          
-                                          <button onClick={() => handleCancel(appt.id)}
-                                              className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                              title="Hủy lịch">
-                                              <XCircle size={20}/>
-                                          </button>
-                                      </>
-                                  ) : (
-                                      <span className="text-sm font-medium text-slate-400 italic flex items-center gap-1">
-                                          {appt.status === 'COMPLETED' ? <CheckCircle size={16}/> : <XCircle size={16}/>}
-                                          {appt.status === 'COMPLETED' ? 'Đã tạo hồ sơ' : 'Đã hủy'}
-                                      </span>
-                                  )}
-                              </div> */}
                               {/* Action Column */}
                                 <div className="flex gap-3">
                                     {(() => {
                                         // 1. Lấy ngày hẹn (chỉ lấy phần ngày, bỏ qua giờ phút để so sánh)
-                                        const apptDate = new Date(appt.scheduledAt);
-                                        const apptDateOnly = new Date(apptDate.getFullYear(), apptDate.getMonth(), apptDate.getDate()).getTime();
-
-                                        // 2. Lấy ngày hôm nay (chỉ lấy phần ngày)
-                                        const now = new Date();
-                                        const todayOnly = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-
-                                        // 3. Logic so sánh
+                                        const apptDateOnly = appt.scheduledAt.slice(0, 10);
+                                        const todayOnly = hospitalToday();
                                         const isToday = apptDateOnly === todayOnly;
                                         const isPast = apptDateOnly < todayOnly;
 
@@ -414,65 +395,6 @@ const AppointmentPage = () => {
           )}
       </div>
 
-      {/* MODAL GIỮ NGUYÊN NHƯ CŨ */}
-      {/* {showModal && (
-          // ... Code Modal Create ...
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-              <div className="bg-white p-6 rounded-2xl w-full max-w-lg shadow-2xl animate-in zoom-in-95">
-                  <h3 className="font-bold text-lg mb-4 text-slate-800 border-b pb-2">Đặt lịch hẹn mới</h3>
-                  <form onSubmit={handleCreate} className="space-y-4">
-                      
-                      {/* Chọn BN *
-                      <div>
-                          <label className="block text-xs font-bold text-slate-500 mb-1">Bệnh nhân <span className="text-red-500">*</span></label>
-                          <select required className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500"
-                              value={formData.patientId} onChange={e => setFormData({...formData, patientId: e.target.value})}>
-                              <option value="">-- Chọn bệnh nhân --</option>
-                              {patients.map(p => <option key={p.id} value={p.id}>{p.fullName} - {p.patientCode}</option>)}
-                          </select>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-4">
-                          <div>
-                              <label className="block text-xs font-bold text-slate-500 mb-1">Ngày hẹn</label>
-                              <input type="date" className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500"
-                                  value={formData.scheduledDate} onChange={e => setFormData({...formData, scheduledDate: e.target.value})} />
-                          </div>
-                          <div>
-                              <label className="block text-xs font-bold text-slate-500 mb-1">Giờ hẹn <span className="text-red-500">*</span></label>
-                              <input type="time" required className="w-full p-2.5 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                                  value={formData.scheduledTime} onChange={e => setFormData({...formData, scheduledTime: e.target.value})} />
-                          </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-4">
-                          <div>
-                              <label className="block text-xs font-bold text-slate-500 mb-1">Khoa khám</label>
-                              <select className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none"
-                                  value={formData.departmentId} onChange={e => setFormData({...formData, departmentId: e.target.value})}>
-                                  <option value="">-- Tùy chọn --</option>
-                                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                              </select>
-                          </div>
-                          <div>
-                              <label className="block text-xs font-bold text-slate-500 mb-1">Bác sĩ (Tùy chọn)</label>
-                              <select className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none"
-                                  value={formData.doctorId} onChange={e => setFormData({...formData, doctorId: e.target.value})}>
-                                  <option value="">-- Mặc định --</option>
-                                  {doctors.map(d => <option key={d.id} value={d.id}>{d.fullName}</option>)}
-                              </select>
-                          </div>
-                      </div>
-
-                      <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-slate-100">
-                          <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg hover:bg-slate-50 text-sm font-medium">Hủy bỏ</button>
-                          <button type="submit" className="px-6 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 shadow-lg active:scale-95 transition-transform text-sm">Lưu lịch hẹn</button>
-                      </div>
-                  </form>
-              </div>
-          </div>
-      )} */}
-
       {/* MODAL CẬP NHẬT */}
       {showModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
@@ -495,8 +417,8 @@ const AppointmentPage = () => {
                           <div>
                               <label className="block text-xs font-bold text-slate-500 mb-1">Khoa khám</label>
                               <select className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none"
-                                  value={formData.departmentId} onChange={e => setFormData({...formData, departmentId: e.target.value})}>
-                                  <option value="">-- Tùy chọn --</option>
+                                  value={formData.departmentId} onChange={e => setFormData({...formData, departmentId: e.target.value, doctorId: '', scheduledTime: ''})}>
+                                  <option value="">-- Chọn khoa --</option>
                                   {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                               </select>
                           </div>
@@ -509,7 +431,7 @@ const AppointmentPage = () => {
                                   }}
                               >
                                   <option value="">-- Chọn bác sĩ --</option>
-                                  {doctors.map(d => <option key={d.id} value={d.id}>{d.fullName}</option>)}
+                                  {doctors.filter(d => d.departmentId === Number(formData.departmentId)).map(d => <option key={d.id} value={d.id}>{d.fullName}</option>)}
                               </select>
                           </div>
                       </div>
@@ -529,13 +451,8 @@ const AppointmentPage = () => {
                       <div>
                           <label className="block text-xs font-bold text-slate-500 mb-2">Giờ hẹn <span className="text-red-500">*</span></label>
                           
-                          {/* Trường hợp 1: Chưa chọn bác sĩ -> Cho nhập tay */}
                           {!formData.doctorId ? (
-                              <div>
-                                  <input type="time" required className="w-full p-2.5 border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                                      value={formData.scheduledTime} onChange={e => setFormData({...formData, scheduledTime: e.target.value})} />
-                                  <p className="text-xs text-slate-400 mt-1 italic">* Chọn bác sĩ để xem giờ trống chính xác.</p>
-                              </div>
+                              <p>Chọn khoa và bác sĩ để xem giờ trống.</p>
                           ) : (
                               /* Trường hợp 2: Đã chọn bác sĩ -> Hiện Grid Slots */
                               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200">
@@ -579,7 +496,7 @@ const AppointmentPage = () => {
                       <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-slate-100">
                           <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 border rounded-lg hover:bg-slate-50 text-sm font-medium">Hủy bỏ</button>
                           <button type="submit" className="px-6 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 shadow-lg active:scale-95 transition-transform text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                              disabled={!!formData.doctorId && !formData.scheduledTime} // Disable nếu chọn BS mà chưa chọn giờ
+                              disabled={loadingSlots || !formData.patientId || !formData.departmentId || !formData.doctorId || !availableSlots.includes(formData.scheduledTime)}
                           >
                               Lưu lịch hẹn
                           </button>
