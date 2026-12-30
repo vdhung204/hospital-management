@@ -69,12 +69,14 @@ class PrescriptionReviewTest {
                 .thenAnswer(i -> Optional.of(visit).filter(e -> Long.valueOf(5).equals(e.getDoctorId())
                         && Boolean.FALSE.equals(e.getIsDeleted())));
         lenient().when(prescriptions.findById(22L)).thenReturn(Optional.of(rx));
+        lenient().when(prescriptions.findByIdForUpdate(22L)).thenReturn(Optional.of(rx));
+        lenient().when(prescriptions.findByEncounterIdForUpdate(11L)).thenReturn(List.of(rx));
         lenient().when(prescriptions.findByEncounter_Id(11L)).thenReturn(List.of(rx));
         lenient().when(prescriptions.save(any(Prescription.class))).thenAnswer(i -> i.getArgument(0));
         lenient().when(drugs.findByIdAndIsDeletedFalse(33L)).thenReturn(Optional.of(drug));
         lenient().when(drugs.findById(33L)).thenReturn(Optional.of(drug));
         service = new PrescriptionServiceImpl(new EncounterAccessService(auth, staff, encounters),
-                prescriptions, items, encounters, staff, drugs, auth);
+                prescriptions, items, encounters, staff, drugs, auth, mock(com.hospital.hospitalmis.service.BillingLedger.class));
     }
 
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
@@ -101,7 +103,7 @@ class PrescriptionReviewTest {
     @Test void zeroQty() { line.setQuantity(0); expect(400, () -> service.createPrescription(11L, request)); }
     @Test void updateResponse() { assertEquals(1, service.createPrescription(11L, request).getItems().size()); }
     @Test void createResponse() {
-        when(prescriptions.findByEncounter_Id(11L)).thenReturn(List.of());
+        when(prescriptions.findByEncounterIdForUpdate(11L)).thenReturn(List.of());
         var result = service.createPrescription(11L, request);
         assertEquals(5L, result.getPrescriberId());
         assertEquals(1, result.getItems().size());

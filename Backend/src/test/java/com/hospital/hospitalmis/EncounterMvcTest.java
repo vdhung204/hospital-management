@@ -46,8 +46,10 @@ class EncounterMvcTest {
         var codes = mock(ICD10CodeRepository.class);
         var auth = new SecurityUtils();
         var access = new EncounterAccessService(auth, staff, encounters);
-        var service = new EncounterService(encounters, patients, departments, diagnoses,
-                mock(ClinicalNoteRepository.class), codes, mock(AppointmentRepository.class),
+        var service = new EncounterService(encounters,
+                new com.hospital.hospitalmis.service.ReceptionService(mock(AppointmentRepository.class),
+                        encounters, patients, staff, departments), diagnoses,
+                mock(ClinicalNoteRepository.class), codes,
                 mock(AuditLogService.class), access, auth);
         context.register(MethodSecurity.class);
         context.registerBean(EncounterController.class,
@@ -62,12 +64,14 @@ class EncounterMvcTest {
         department.setId(2L);
         Staff doctor = new Staff();
         doctor.setId(5L);
+        doctor.setDepartment(department);
+        when(staff.lockActiveDoctor(5L)).thenReturn(Optional.of(doctor));
         doctor.setStaffType("DOCTOR");
         doctor.setIsDeleted(false);
         ICD10Code code = new ICD10Code();
         code.setCode("TEST");
-        when(patients.findByIdAndIsDeletedFalse(1L)).thenReturn(Optional.of(patient));
-        when(departments.findByIdAndIsDeletedFalse(2L)).thenReturn(Optional.of(department));
+        when(patients.lockActivePatient(1L)).thenReturn(Optional.of(patient));
+        when(departments.lockActiveDepartment(2L)).thenReturn(Optional.of(department));
         when(staff.findByUser_Id(10L)).thenReturn(Optional.of(doctor));
         when(codes.findById("TEST")).thenReturn(Optional.of(code));
         when(encounters.save(any(Encounter.class))).thenAnswer(invocation -> {

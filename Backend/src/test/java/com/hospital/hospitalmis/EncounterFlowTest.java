@@ -20,8 +20,8 @@ class EncounterFlowTest {
     final ClinicalNoteRepository notes = mock(ClinicalNoteRepository.class);
     final AuditLogService audit = mock(AuditLogService.class);
     final EncounterAccessService access = new EncounterAccessService(auth, staffRepo, repo);
-    final EncounterService service = new EncounterService(repo, null, null, null, notes,
-            null, null, audit, access, auth);
+    final EncounterService service = new EncounterService(repo, null, null, notes,
+            null, audit, access, auth);
     final Staff doctor = new Staff();
     final Encounter enc = new Encounter();
 
