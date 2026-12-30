@@ -1,3 +1,4 @@
+import { handleError } from '@/utils/errorHandler';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Users, Plus, UserCheck, Briefcase, Lock, Edit2, X, RotateCcw, Search } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -8,6 +9,7 @@ const StaffPage = () => {
   const [staffs, setStaffs] = useState<Staff[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]); // List khoa phòng
   const [roles, setRoles] = useState<Role[]>([]);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<number | null>(null);
@@ -54,7 +56,7 @@ const StaffPage = () => {
           setDepartments(data);
           const roles = await staffService.getRoles();
           setRoles(roles);
-      } catch (e) { console.warn("Chưa load được khoa phòng",e); }
+      } catch (e) { handleError(e, 'Không tải được khoa hoặc vai trò nhân viên.'); }
   };
 
   const filteredStaffs = useMemo(() => {
@@ -104,7 +106,7 @@ const StaffPage = () => {
           dateOfBirth: staff.dateOfBirth || '',
           phone: staff.phone || '',
           email: staff.email || '',
-          idNumber: '', // Nếu API get all không trả về thì chịu, hoặc phải gọi API get detail
+          idNumber: '',
           address: staff.address || '',
           staffType: staff.staffType,
           position: staff.position || '',
@@ -115,27 +117,39 @@ const StaffPage = () => {
   };
   const handleSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
+      if (saving) return;
+      const password = formData.password ?? '';
+      if ((!editingStaffId || password) && (Array.from(password).length < 15 || new TextEncoder().encode(password).length > 72)) {
+          toast.warning('Mật khẩu cần ít nhất 15 ký tự và tối đa 72 byte UTF-8.');
+          return;
+      }
+      setSaving(true);
       try {
-          // Convert departmentId sang number nếu cần
-          const payload = {
+          const payload: StaffRegisterRequest = {
               ...formData,
-              departmentId: formData.departmentId ? Number(formData.departmentId) : null
+              username: formData.username.trim(),
+              fullName: formData.fullName.trim(),
+              phone: formData.phone?.trim() || undefined,
+              email: formData.email?.trim() || undefined,
+              idNumber: formData.idNumber?.trim() || undefined,
+              departmentId: formData.departmentId || undefined
           };
           if (editingStaffId) {
               // UPDATE
-              await staffService.update(editingStaffId, payload as StaffRegisterRequest);
+              await staffService.update(editingStaffId, payload);
               toast.success('Cập nhật nhân viên thành công!');
           } else {
               // CREATE
-              await staffService.create(payload as StaffRegisterRequest);
+              await staffService.create(payload);
               toast.success('Tạo nhân viên thành công!');
           }
 
           setIsModalOpen(false);
           loadData();
       } catch (error) {
-        console.log(error);
-        toast.error( 'Lỗi tạo nhân viên');
+          handleError(error, editingStaffId ? 'Không cập nhật được nhân viên.' : 'Không tạo được nhân viên.');
+      } finally {
+          setSaving(false);
       }
   };
   
@@ -199,7 +213,7 @@ const StaffPage = () => {
                   >
                       <option value="">Tất cả</option>
                       {roles.length > 0 ? roles.filter(r => r.code != 'PATIENT').map(r =>(
-                        <option value={r.code}>{r.name}</option>
+                        <option key={r.code} value={r.code}>{r.name}</option>
                       )): ""}
                       
                   </select>
@@ -351,7 +365,7 @@ const StaffPage = () => {
                                           type="password" 
                                           required={!editingStaffId} // Bắt buộc khi tạo mới, không bắt buộc khi sửa
                                           className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-none"
-                                          placeholder="******"
+                                          placeholder="Ít nhất 15 ký tự, tối đa 72 byte"
                                           value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})}
                                       />
                                       <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
@@ -409,7 +423,7 @@ const StaffPage = () => {
                                   <select className="w-full p-2.5 border border-slate-300 rounded-lg bg-white outline-none font-medium"
                                       value={formData.staffType} onChange={e => setFormData({...formData, staffType: e.target.value})}>
                                       {roles.filter(r => r.code != 'PATIENT').map(r =>(
-                                        <option value={r.code}>{r.name}</option>
+                                        <option key={r.code} value={r.code}>{r.name}</option>
                                       ))}
                                   </select>
                               </div>
@@ -439,8 +453,8 @@ const StaffPage = () => {
 
                       <div className="flex justify-end gap-3 pt-6 border-t border-slate-100">
                           <button type="button" onClick={() => setIsModalOpen(false)} className="px-6 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-medium hover:bg-slate-50">Hủy bỏ</button>
-                          <button type="submit" disabled={loading} className="px-8 py-2.5 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 shadow-lg shadow-blue-200 transition-all active:scale-95">
-                              {loading ? 'Đang lưu...' : (editingStaffId ? 'Cập nhật' : 'Tạo mới')}
+                          <button type="submit" disabled={loading || saving || !roles.some(r => r.code === formData.staffType)} className="px-8 py-2.5 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 shadow-lg shadow-blue-200 transition-all active:scale-95">
+                              {saving ? 'Đang lưu...' : (editingStaffId ? 'Cập nhật' : 'Tạo mới')}
                           </button>
                       </div>
                   </form>

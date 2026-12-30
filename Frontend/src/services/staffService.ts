@@ -7,9 +7,9 @@ export interface StaffRegisterRequest {
     fullName: string;
     gender: string;
     dateOfBirth: string;
-    phone: string;
-    email: string;
-    idNumber: string;
+    phone?: string;
+    email?: string;
+    idNumber?: string;
     address: string;
     staffType: string;
     position: string;
