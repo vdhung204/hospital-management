@@ -1,392 +1,615 @@
-import { useState } from 'react';
-import { Search, DollarSign, Printer, CreditCard, CheckCircle, User, FileText, ShieldCheck, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FileText, Printer, QrCode, Search } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { billingService } from '@/services/billingService';
-import type { InvoiceDetail, InvoiceLine } from '@/types/Billing';
-// Hàm gộp các dịch vụ giống nhau
-const groupInvoiceLines = (lines: InvoiceLine[]) => {
-    const groupedMap = new Map();
+import { billingService as api } from '@/services/billingService';
+import { getErrorMessage, handleError } from '@/utils/errorHandler';
+import { hospitalToday } from '@/utils/hospitalDate';
+import type { BillingFilter, BillingVisit, InvoiceDetail, Payment, VisitStatus } from '@/types/Billing';
+import { Receipt } from './receipt';
+import { money, time, methodNames } from './format';
 
-    lines.forEach(line => {
-        const key = line.serviceItemId; // Dùng ID dịch vụ làm khóa
-
-        if (groupedMap.has(key)) {
-            // Nếu đã có -> Cộng dồn các chỉ số
-            const existing = groupedMap.get(key);
-            existing.quantity += line.quantity;
-            existing.lineAmount += line.lineAmount;
-            existing.insuranceAmount += line.insuranceAmount;
-            existing.patientAmount += line.patientAmount;
-            
-            // Cộng dồn 2 trường mới (nếu có)
-            if (line.patientCopayAmount) {
-                existing.patientCopayAmount = (existing.patientCopayAmount || 0) + line.patientCopayAmount;
-            }
-            if (line.extraChargeAmount) {
-                existing.extraChargeAmount = (existing.extraChargeAmount || 0) + line.extraChargeAmount;
-            }
-        } else {
-            groupedMap.set(key, { ...line });
-        }
-    });
-
-    return Array.from(groupedMap.values());
+const labels: Record<VisitStatus, string> = {
+  NOT_INVOICED: 'Chưa lập hóa đơn',
+  DRAFT: 'Chưa thu',
+  PARTIAL: 'Đã thu một phần',
+  PAID: 'Đã thanh toán đủ',
+  CANCELLED: 'Đã hủy',
+  INCOMPLETE: 'Còn khoản chưa lập',
+  REVIEW: 'Cần đối soát',
 };
+const field = 'min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
+const primary =
+  'rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50';
+const secondary =
+  'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50';
+const qrPattern = /^HM-V1-([1-9]\d{0,14})$/;
 
-const CashierPage = () => {
-  const [searchId, setSearchId] = useState(''); // ID ca khám
-  const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [useInsurance,setUseInsurance] = useState(false);
-  
-  // Form thanh toán
-  const [paymentAmount, setPaymentAmount] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState('CASH');
+async function decode(file: File) {
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1800 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width * scale;
+    canvas.height = image.height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error();
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const jsQR = (await import('jsqr')).default;
+    const value = jsQR(data, width, height)?.data ?? '';
+    if (!qrPattern.test(value)) throw Error();
+    return value;
+  } finally {
+    image.close();
+  }
+}
 
-  // 1. Tìm kiếm & Tạo hóa đơn tự động
-  const handleSearch = async () => {
-    if (!searchId) return;
+function Badge({ state }: { state: VisitStatus }) {
+  const colors =
+    state === 'PAID'
+      ? 'bg-teal-50 text-teal-800'
+      : state === 'REVIEW'
+        ? 'bg-red-50 text-red-700'
+        : 'bg-amber-50 text-amber-900';
+  return <span className={'rounded-md px-2 py-1 text-xs font-semibold ' + colors}>{labels[state]}</span>;
+}
+
+export default function CashierPage() {
+  const [keyword, setKeyword] = useState('');
+  const [date, setDate] = useState(hospitalToday);
+  const [status, setStatus] = useState('');
+  const [query, setQuery] = useState<BillingFilter>({ date, page: 0 });
+  const [rows, setRows] = useState<BillingVisit[]>([]);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const request = new AbortController();
     setLoading(true);
-    setInvoice(null);
-    try {
-        // Bước 1: Kiểm tra xem ca khám này đã có hóa đơn chưa
-        const existingInvoices = await billingService.getInvoicesByEncounter(Number(searchId));
-        
-        if (existingInvoices.length > 0) {
-            const oldInvoice = existingInvoices[0];
-            setInvoice(oldInvoice);
-            updatePaymentState(oldInvoice);
-            
-            // Tự động detect xem hóa đơn cũ có dùng BH không để update checkbox
-            if (oldInvoice.totalInsuranceAmount > 0) setUseInsurance(true);
-            else setUseInsurance(false);
-        } else {
-            // Nếu chưa có -> Tạo tự động (Quét hết dịch vụ ra tính tiền)
-            const newInvoice = await billingService.createAutoInvoice(Number(searchId), useInsurance);
-            setInvoice(newInvoice);
-            updatePaymentState(newInvoice);
-            if (useInsurance && newInvoice.totalInsuranceAmount === 0) {
-                toast.warning('Đã chọn BHYT nhưng không được chi trả (Có thể do trái tuyến/hết hạn hoặc chưa cấu hình giá)');
-            } else {
-                toast.success(`Đã tạo hóa đơn (${useInsurance ? 'BHYT' : 'Dịch vụ'})`);
-            }
+    setError('');
+    api
+      .search(query, request.signal)
+      .then((result) => {
+        if (!request.signal.aborted) {
+          setRows(result.items);
+          setMore(result.hasNext);
         }
-    } catch (error) {
-        console.error(error);
-        toast.error('Không tìm thấy ca khám hoặc lỗi tạo hóa đơn');
-    } finally {
-        setLoading(false);
-    }
-  };
+      })
+      .catch((e) => {
+        if (!request.signal.aborted) setError(getErrorMessage(e, 'Không tải được lượt khám.'));
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoading(false);
+      });
+    return () => request.abort();
+  }, [query, revision]);
 
-  // 2. Xử lý Thanh toán
-  const handlePay = async () => {
-    if (!invoice) return;
-    if (paymentAmount <= 0) {
-        toast.warning('Số tiền thanh toán phải lớn hơn 0');
-        return;
-    }
-    
-    if (!window.confirm(`Xác nhận thu ${paymentAmount.toLocaleString()} VNĐ?`)) return;
-
-    try {
-        const updatedInvoice = await billingService.addPayment(invoice.id, {
-            amount: paymentAmount,
-            method: paymentMethod
-        });
-        
-        setInvoice(updatedInvoice);
-        updatePaymentState(updatedInvoice);
-        toast.success('Thanh toán thành công!');
-
-    } catch (error) {
-        console.log(error);
-        toast.error('Lỗi thanh toán');
-    }
-  };
-
-  const handleRecalculate = async () =>{
-    if(!invoice || invoice.status !== 'DRAFT' ){
-        toast.error('Chỉ có thể tính lại hóa đơn chưa thanh toán!');
-        return;
-    }
-    if(!window.confirm('Xác nhận hủy hóa đơn để tính lại?')) return;
-    setLoading(true);
-    try{
-        await billingService.deleteInvoice(invoice.id);
-        const newInvoice = await billingService.createAutoInvoice(Number(searchId),useInsurance);
-        setInvoice(newInvoice);
-        updatePaymentState(newInvoice);
-        toast.success('Cập nhật hóa đơn thành công!');
-    }catch(e){
-        console.log(e);
-        toast.error('Lỗi!');
-    }finally{
-        setLoading(false);
+  function find(text: string) {
+    const code = qrPattern.exec(text.trim());
+    setSelected(undefined);
+    if (code) {
+      setDate('');
+      setStatus('');
+      setQuery({ encounterId: Number(code[1]), page: 0 });
+    } else {
+      setQuery({ keyword: text.trim(), date: date || undefined, paymentStatus: status, page: 0 });
     }
   }
 
-  // Helper update số tiền cần thu
-  const updatePaymentState = (inv: InvoiceDetail) => {
-      const paid = inv.payments ? inv.payments.reduce((sum, p) => sum + p.amount, 0) : 0;
-      // Remaining = Net Amount - Paid
-      const remain = inv.netAmount - paid;
-      setPaymentAmount(remain > 0 ? remain : 0);
-  };
-
-  // Tính toán hiển thị
-  const totalPaid = invoice ? invoice.payments.reduce((acc, cur) => acc + cur.amount, 0) : 0;
-  const remaining = invoice ? invoice.netAmount -  totalPaid : 0;
-  const groupedLines = invoice ? groupInvoiceLines(invoice.lines) : [];
-
   return (
-    <div className="p-6 bg-gray-50 min-h-screen flex flex-col gap-6">
-      <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <DollarSign className="text-green-600"/> Thu ngân & Viện phí
-      </h1>
-
-      {/* THANH TÌM KIẾM */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 flex gap-4 items-end">
-          <div className="flex-1">
-              <label className="block text-sm font-bold text-gray-700 mb-2">Mã hồ sơ / Mã lượt khám</label>
-              <div className="relative">
-                  <Search className="absolute left-3 top-3 text-gray-400" size={20}/>
-                  <input 
-                    type="number" 
-                    className="w-full pl-10 pr-4 py-2.5 border rounded-lg focus:ring-2 focus:ring-green-500 outline-none font-mono text-lg"
-                    placeholder="Nhập ID (VD: 20)..."
-                    value={searchId}
-                    onChange={e => setSearchId(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && handleSearch()}
-                  />
-              </div>
+    <main className="mx-auto max-w-screen-2xl space-y-4 p-3 text-slate-800 md:p-6">
+      <h1 className="text-2xl font-bold">Thanh toán viện phí</h1>
+      <form
+        className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) find(keyword);
+        }}
+      >
+        <label className="flex min-w-[190px] flex-1 flex-col gap-1 text-sm">
+          Tìm bệnh nhân
+          <input
+            className={field}
+            maxLength={100}
+            placeholder="Tên, mã bệnh nhân, số điện thoại hoặc mã QR"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Ngày khám
+          <input type="date" className={field} value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          Thanh toán
+          <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Tất cả</option>
+            <option value="UNPAID">Chưa thu đủ</option>
+            {Object.entries(labels).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button disabled={busy} className={primary + ' flex items-center gap-2'}>
+          <Search size={17} />
+          Tìm kiếm
+        </button>
+        <button
+          type="button"
+          className={secondary + ' flex items-center gap-2'}
+          disabled={busy}
+          onClick={() => fileInput.current?.click()}
+        >
+          <QrCode size={17} />
+          Quét ảnh QR
+        </button>
+        <input
+          hidden
+          type="file"
+          accept="image/*"
+          ref={fileInput}
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            setBusy(true);
+            try {
+              const code = await decode(file);
+              setKeyword(code);
+              find(code);
+            } catch {
+              toast.error(
+                'Không đọc được mã QR phiếu khám. Chọn ảnh rõ hơn hoặc tìm bằng thông tin bệnh nhân.',
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      </form>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+        <section className="overflow-hidden rounded-xl border bg-white">
+          <h2 className="border-b bg-slate-50 p-4 font-semibold">Lượt khám đã hoàn thành</h2>
+          {loading ? (
+            <p className="p-5" role="status">
+              Đang tìm…
+            </p>
+          ) : error ? (
+            <p className="p-5 text-red-700" role="alert">
+              {error}
+            </p>
+          ) : !rows.length ? (
+            <p className="p-5">
+              Không có lượt phù hợp. Kiểm tra ngày khám, bộ lọc và trạng thái hoàn thành.
+            </p>
+          ) : (
+            rows.map((v) => (
+              <button
+                key={v.encounterId}
+                disabled={busy}
+                aria-pressed={selected === v.encounterId}
+                className={
+                  'block w-full space-y-1 border-b border-l-4 p-4 text-left text-sm hover:bg-teal-50 ' +
+                  (selected === v.encounterId ? 'border-l-teal-600 bg-teal-50' : 'border-l-transparent')
+                }
+                onClick={() => setSelected(v.encounterId)}
+              >
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>
+                    {v.patientName} · {v.patientCode}
+                  </strong>
+                  <Badge state={v.paymentStatus} />
+                </span>
+                <span className="block text-slate-600">
+                  {v.dateOfBirth ? time(v.dateOfBirth).trim() : 'Chưa có ngày sinh'} ·{' '}
+                  {v.phone || 'Chưa có SĐT'}
+                </span>
+                <span className="block">
+                  {time(v.visitDate)} · #{v.encounterId}
+                </span>
+                <span className="block text-slate-600">
+                  {v.departmentName} {v.doctorName && '· ' + v.doctorName}
+                </span>
+              </button>
+            ))
+          )}
+          <div className="flex items-center justify-between p-3 text-sm">
+            <button
+              className={secondary}
+              disabled={busy || loading || !query.page}
+              onClick={() => {
+                setSelected(undefined);
+                setQuery({ ...query, page: query.page - 1 });
+              }}
+            >
+              Trước
+            </button>
+            Trang {query.page + 1}
+            <button
+              className={secondary}
+              disabled={busy || loading || !more || !!error}
+              onClick={() => {
+                setSelected(undefined);
+                setQuery({ ...query, page: query.page + 1 });
+              }}
+            >
+              Sau
+            </button>
           </div>
-          {/* Checkbox BHYT */}
-          <div className="pb-1">
-             <label className={`flex items-center gap-2 px-4 py-3 rounded-lg border cursor-pointer transition-all select-none ${
-                 useInsurance ? 'bg-blue-50 border-blue-500 text-blue-700 font-bold' : 'bg-gray-50 border-gray-200 text-gray-600'
-             }`}>
-                 <input type="checkbox" className="w-5 h-5 rounded focus:ring-blue-500"
-                    checked={useInsurance} onChange={e => setUseInsurance(e.target.checked)}
-                 />
-                 <span className="flex items-center gap-2"><ShieldCheck size={18}/> Áp dụng BHYT</span>
-             </label>
+        </section>
+        {selected ? (
+          <VisitPanel
+            key={selected}
+            id={selected}
+            busy={busy}
+            setBusy={setBusy}
+            refresh={() => setRevision((n) => n + 1)}
+          />
+        ) : (
+          <div className="rounded-xl border border-dashed bg-white p-10 text-center text-slate-600">
+            <FileText className="mx-auto mb-4 text-teal-700" size={32} />
+            Chọn đúng lượt khám để kiểm tra chi phí. Tìm kiếm và xem thông tin không tạo hóa đơn.
           </div>
-          <button 
-            onClick={handleSearch}
-            disabled={loading}
-            className="px-8 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-lg transition-transform active:scale-95 h-[46px]"
-          >
-             {loading ? 'Đang tìm...' : 'Kiểm tra viện phí'}
-          </button>
+        )}
       </div>
+    </main>
+  );
+}
 
-      {/* KHU VỰC HÓA ĐƠN */}
-      {invoice ? (
-          <div className="flex gap-6 items-start">
-              {/* CỘT TRÁI: CHI TIẾT DỊCH VỤ */}
-              <div className="flex-[2] bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                  <div className="p-5 border-b bg-gray-50 flex justify-between">
-                      <div>
-                          <h3 className="font-bold text-lg text-gray-800">Hóa đơn #{invoice.id}</h3>
-                          <p className="text-sm text-gray-500 flex items-center gap-2 mt-1">
-                              <User size={14}/> {invoice.patientName} 
-                              <span className="bg-blue-100 text-blue-800 px-2 rounded text-xs">{invoice.patientCode}</span>
-                          </p>
-                      </div>
-                      {/* <div className={`px-3 py-1 rounded-full text-sm font-bold h-fit ${
-                          invoice.status === 'PAID' ? 'bg-green-100 text-green-700' : 
-                          invoice.status === 'PARTIAL' ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700'
-                      }`}>
-                          {invoice.status === 'PAID' ? 'ĐÃ THANH TOÁN' : invoice.status === 'PARTIAL' ? 'THANH TOÁN 1 PHẦN' : 'CHƯA THANH TOÁN'}
-                      </div> */}
-                      <div className="flex items-center gap-3">
-                          {/* Nút Tính lại (Chỉ hiện khi DRAFT) */}
-                          {invoice.status === 'DRAFT' && (
-                              <button onClick={handleRecalculate} className="text-red-600 hover:bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1 transition-colors">
-                                  <RefreshCw size={16}/> Tính lại
-                              </button>
-                          )}
-                          
-                          <div className={`px-3 py-1 rounded-full text-sm font-bold ${
-                              invoice.status === 'PAID' ? 'bg-green-100 text-green-700' : 
-                              invoice.status === 'PARTIAL' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600'
-                          }`}>
-                              {invoice.status === 'PAID' ? 'ĐÃ THANH TOÁN' : invoice.status === 'PARTIAL' ? 'THANH TOÁN 1 PHẦN' : 'CHƯA THANH TOÁN'}
-                          </div>
-                      </div>
-                  </div>
+function VisitPanel({
+  id,
+  busy,
+  setBusy,
+  refresh,
+}: {
+  id: number;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  refresh: () => void;
+}) {
+  const [visit, setVisit] = useState<BillingVisit>();
+  const [bills, setBills] = useState<InvoiceDetail[]>([]);
+  const [billId, choose] = useState<number>();
+  const [insurance, setInsurance] = useState(false);
+  const [revision, reload] = useState(0);
+  const [error, setError] = useState('');
+  const lock = useRef(false);
+  const invoice =
+    bills.find((b) => b.id === billId) ??
+    bills.find((b) => ['PARTIAL', 'DRAFT'].includes(b.status)) ??
+    bills.find((b) => b.status === 'PAID') ??
+    bills[0];
 
-                  <table className="w-full text-sm text-left">
-                    <thead className="bg-gray-100 text-gray-600 uppercase font-bold text-xs">
-                        <tr>
-                            <th className="px-4 py-3">Dịch vụ</th>
-                            <th className="px-4 py-3 text-center">SL</th>
-                            <th className="px-4 py-3 text-right">Đơn giá (DV)</th>
-                            
-                            {/* Cột Bảo hiểm */}
-                            <th className="px-4 py-3 text-right text-blue-600">BH Trả</th>
-                            
-                            {/* Cột Chi tiết BN Trả */}
-                            <th className="px-4 py-3 text-right text-gray-500">Đồng chi trả</th>
-                            <th className="px-4 py-3 text-right text-gray-500">Phụ thu</th>
-                            
-                            {/* Cột Tổng BN Trả */}
-                            <th className="px-4 py-3 text-right text-green-700">Thực thu BN</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                        {/* Lưu ý: Nên dùng biến 'groupedLines' nếu bạn đã gộp dòng như bài trước, hoặc dùng 'invoice.lines' */}
-                        {groupedLines.map((line) => (
-                            <tr key={line.id} className="hover:bg-gray-50">
-                                {/* Tên dịch vụ */}
-                                <td className="px-4 py-3 font-medium text-gray-700">
-                                    {line.serviceItemName}
-                                    {/* Hiển thị thêm badge nếu có giá BHYT khác giá DV */}
-                                    {line.extraChargeAmount && line.extraChargeAmount > 0 ? (
-                                    <span className="ml-2 text-[10px] bg-yellow-100 text-yellow-800 px-1.5 py-0.5 rounded border border-yellow-200">
-                                        Dịch vụ
-                                    </span>
-                                    ) : null}
-                                </td>
+  useEffect(() => {
+    let active = true;
+    setVisit(undefined);
+    setError('');
+    Promise.all([api.search({ encounterId: id, page: 0 }), api.getInvoicesByEncounter(id)])
+      .then(([res, list]) => {
+        if (!active) return;
+        if (
+          !res.items[0] ||
+          list.some((b) => b.patientId !== res.items[0].patientId || b.encounterId !== id)
+        ) {
+          setError('Thông tin hóa đơn và lượt khám không khớp. Vui lòng đối soát.');
+          return;
+        }
+        setVisit(res.items[0]);
+        setBills(list.sort((a, b) => b.id - a.id));
+      })
+      .catch((e) => {
+        if (active) setError(getErrorMessage(e, 'Không tải được hóa đơn.'));
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, revision]);
 
-                                {/* Số lượng */}
-                                <td className="px-4 py-3 text-center font-bold">{line.quantity}</td>
+  async function mutate(action: () => Promise<number | undefined>, success: string) {
+    if (busy || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    try {
+      choose(await action());
+      toast.success(success);
+    } catch (e) {
+      handleError(e, 'Chưa xác nhận được giao dịch. Kiểm tra lại lịch sử trước khi thử lại.');
+    } finally {
+      setVisit(undefined);
+      reload((n) => n + 1);
+      refresh();
+      setBusy(false);
+      lock.current = false;
+    }
+  }
 
-                                {/* Đơn giá gốc (CASH) */}
-                                <td className="px-4 py-3 text-right text-gray-600">
-                                    {line.unitPrice.toLocaleString()}
-                                </td>
+  if (error)
+    return (
+      <div role="alert" className="rounded-xl bg-white p-5">
+        {error}{' '}
+        <button className={secondary} onClick={() => reload((n) => n + 1)}>
+          Tải lại
+        </button>
+      </div>
+    );
+  if (!visit)
+    return (
+      <p role="status" className="p-4">
+        Đang tải chi phí…
+      </p>
+    );
+  const review = visit.paymentStatus === 'REVIEW';
+  return (
+    <section className="min-w-0 space-y-4 rounded-xl border bg-white p-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold">
+            {visit.patientName} · {visit.patientCode}
+          </h2>
+          <p className="mt-1 text-sm">
+            {visit.dateOfBirth && time(visit.dateOfBirth)} · {visit.phone}
+          </p>
+          <p className="text-sm text-slate-600">
+            Lượt #{id} · {time(visit.visitDate)} · {visit.departmentName} {visit.doctorName}
+          </p>
+        </div>
+        <button
+          className={secondary}
+          disabled={busy}
+          onClick={() => {
+            reload((n) => n + 1);
+            refresh();
+          }}
+        >
+          Tải lại
+        </button>
+      </header>
+      {review && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+          Cần đối soát. Kiểm tra dịch vụ, kết quả chỉ định, số lượng, tổng hóa đơn và giao dịch đã ghi
+          nhận trước khi thu.
+        </p>
+      )}
+      {visit.missingLines > 0 && !review && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-teal-50 p-4">
+          <label>
+            <input
+              type="checkbox"
+              checked={insurance}
+              disabled={busy}
+              onChange={(e) => setInsurance(e.target.checked)}
+            />{' '}
+            Áp dụng BHYT
+          </label>
+          <button
+            className={primary}
+            disabled={busy}
+            onClick={() =>
+              mutate(
+                async () => (await api.createAutoInvoice(id, insurance)).id,
+                'Đã lập hóa đơn. Kiểm tra chi tiết trước khi thu.',
+              )
+            }
+          >
+            {visit.paymentStatus === 'INCOMPLETE' ? 'Lập hóa đơn bổ sung' : 'Lập hóa đơn'} (
+            {visit.missingLines} khoản)
+          </button>
+        </div>
+      )}
+      {bills.length > 1 && (
+        <div className="space-y-2">
+          <p className="text-sm">
+            Tổng các hóa đơn còn hiệu lực {money(visit.netAmount)} · Đã thu {money(visit.paid)}
+          </p>
+          <select
+            aria-label="Chọn hóa đơn"
+            className={field + ' w-full'}
+            disabled={busy}
+            value={invoice?.id}
+            onChange={(e) => choose(Number(e.target.value))}
+          >
+            {bills.map((b) => (
+              <option key={b.id} value={b.id}>
+                #{b.id} · {labels[b.status]} · {money(b.netAmount)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {invoice && (
+        <Bill
+          key={invoice.id}
+          invoice={invoice}
+          busy={busy}
+          mutate={mutate}
+          allowPayment={!review && visit.missingLines === 0}
+        />
+      )}
+    </section>
+  );
+}
 
-                                {/* Tiền BH Trả */}
-                                <td className="px-4 py-3 text-right text-blue-600 font-medium">
-                                    {line.insuranceAmount > 0 ? line.insuranceAmount.toLocaleString() : '0'}
-                                </td>
+type Operation = (action: () => Promise<number | undefined>, success: string) => Promise<void>;
 
-                                {/* Phần Đồng chi trả (20%) */}
-                                <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                                    {line.patientCopayAmount && line.patientCopayAmount > 0 
-                                        ? line.patientCopayAmount.toLocaleString() 
-                                        : '0'}
-                                </td>
-
-                                {/* Phần Phụ thu chênh lệch */}
-                                <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                                    {line.extraChargeAmount && line.extraChargeAmount > 0 
-                                        ? line.extraChargeAmount.toLocaleString() 
-                                        : '0'}
-                                </td>
-
-                                {/* Tổng tiền BN phải trả cho dòng này */}
-                                <td className="px-4 py-3 text-right font-bold text-green-700 text-base">
-                                    {line.patientAmount.toLocaleString()}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                    
-                    {/* FOOTER TỔNG KẾT */}
-                    <tfoot className="bg-gray-50 font-bold text-gray-800 border-t-2 border-gray-200">
-                        <tr>
-                            <td colSpan={3} className="px-4 py-3 text-right uppercase text-xs text-gray-500">
-                                Tổng cộng:
-                            </td>
-                            
-                            {/* Tổng BH Trả */}
-                            <td className="px-4 py-3 text-right text-blue-600">
-                                {invoice.totalInsuranceAmount.toLocaleString()}
-                            </td>
-                            
-                            {/* Tổng Đồng chi trả */}
-                            <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                                {invoice.totalPatientCopayAmount?.toLocaleString() || 0}
-                            </td>
-                            
-                            {/* Tổng Phụ thu */}
-                            <td className="px-4 py-3 text-right text-gray-500 text-xs">
-                                {invoice.totalExtraChargeAmount?.toLocaleString() || 0}
-                            </td>
-                            
-                            {/* Tổng Thuần (Net Amount) */}
-                            <td className="px-4 py-3 text-right text-lg text-green-700">
-                                {invoice.netAmount.toLocaleString()} VNĐ
-                            </td>
-                        </tr>
-                    </tfoot>
-                </table>
+function Bill({
+  invoice: b,
+  busy,
+  mutate,
+  allowPayment,
+}: {
+  invoice: InvoiceDetail;
+  busy: boolean;
+  mutate: Operation;
+  allowPayment: boolean;
+}) {
+  const [method, setMethod] = useState('CASH');
+  const [ref, setRef] = useState('');
+  const received = b.payments.reduce((sum, p) => sum + p.amount, 0);
+  const balance = Number((b.netAmount - received).toFixed(2));
+  const [amount, setAmount] = useState(String(balance));
+  const [print, setPrint] = useState<Payment | 'invoice'>();
+  const canPay = allowPayment && ['PARTIAL', 'DRAFT'].includes(b.status) && balance > 0;
+  function pay() {
+    const value = Number(amount);
+    if (!canPay || !/^\d+(\.\d{1,2})?$/.test(amount) || value <= 0 || value > balance)
+      return toast.warning('Nhập số tiền dương, tối đa hai chữ số thập phân và không vượt dư nợ.');
+    if (method !== 'CASH' && !ref.trim()) return toast.warning('Vui lòng nhập mã giao dịch.');
+    if (
+      !window.confirm(
+        'Xác nhận thu ' + money(value) + ' cho hóa đơn #' + b.id + ' của ' + b.patientName + '?',
+      )
+    )
+      return;
+    void mutate(async () => {
+      const refNumber = method === 'CASH' ? crypto.randomUUID() : ref.trim();
+      return (await api.addPayment(b.id, { amount: value, method, refNumber })).id;
+    }, 'Thanh toán thành công!');
+  }
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+        <strong>Hóa đơn #{b.id}</strong>
+        <Badge state={b.status} />
+        {b.status !== 'CANCELLED' && (
+          <button className={secondary + ' ml-auto flex gap-2'} onClick={() => setPrint('invoice')}>
+            <Printer size={17} />
+            In hóa đơn
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-right text-sm">
+          <thead className="bg-slate-50">
+            <tr>
+              <th className="p-2 text-left">Dịch vụ</th>
+              <th>SL</th>
+              <th>Đơn giá</th>
+              <th>BHYT</th>
+              <th>BN trả</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.lines.map((l) => (
+              <tr key={l.id} className="border-b">
+                <td className="p-2 text-left">{l.serviceItemName}</td>
+                <td>{l.quantity}</td>
+                <td>{money(l.unitPrice)}</td>
+                <td>{money(l.insuranceAmount)}</td>
+                <td>{money(l.patientAmount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {b.status !== 'CANCELLED' && (
+        <div className="space-y-1 rounded-lg bg-slate-50 p-4 text-sm">
+          <p>
+            Chi phí {money(b.totalAmount)} · BHYT {money(b.totalInsuranceAmount)} · Giảm{' '}
+            {money(b.discount)}
+          </p>
+          <p>
+            Người bệnh phải trả {money(b.netAmount)} · Đã thu {money(received)}
+          </p>
+          <p className="text-lg font-bold text-teal-800">Còn phải thu {money(balance)}</p>
+        </div>
+      )}
+      {b.payments.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-semibold">Lịch sử thu tiền</h3>
+          {b.payments.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-sm"
+            >
+              <div className="min-w-0 break-all">
+                {time(p.paidAt)} · {methodNames[p.method] ?? p.method} ·{' '}
+                <strong>{money(p.amount)}</strong>
+                <br />
+                {p.refNumber}
               </div>
-
-              {/* CỘT PHẢI: THANH TOÁN */}
-              <div className="flex-1 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-5 sticky top-4">
-                  <div>
-                      <h3 className="font-bold text-gray-700 mb-4 flex items-center gap-2"><CreditCard size={20}/> Thông tin thanh toán</h3>
-                      
-                      <div className="space-y-3 text-sm mb-6">
-                          <div className="flex justify-between text-gray-500">
-                              <span>Tổng phải thu:</span>
-                              <span className="font-bold text-gray-800">{invoice.totalPatientAmount.toLocaleString()}</span>
-                          </div>
-                          <div className="flex justify-between text-gray-500">
-                              <span>Đã thanh toán:</span>
-                              <span className="font-bold text-green-600">-{totalPaid.toLocaleString()}</span>
-                          </div>
-                          <div className="border-t pt-2 flex justify-between text-lg font-bold text-red-600">
-                              <span>Còn lại:</span>
-                              <span>{remaining.toLocaleString()} VNĐ</span>
-                          </div>
-                      </div>
-                  </div>
-
-                  {remaining > 0 ? (
-                      <div className="space-y-4 bg-green-50 p-4 rounded-xl border border-green-100">
-                          <div>
-                              <label className="block text-xs font-bold text-green-800 uppercase mb-1">Số tiền thu</label>
-                              <input 
-                                type="number" 
-                                className="w-full p-3 border border-green-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none font-bold text-lg text-green-900"
-                                value={paymentAmount}
-                                onChange={e => setPaymentAmount(Number(e.target.value))}
-                              />
-                          </div>
-                          <div>
-                              <label className="block text-xs font-bold text-green-800 uppercase mb-1">Hình thức</label>
-                              <select 
-                                className="w-full p-2.5 border border-green-300 rounded-lg focus:ring-2 focus:ring-green-500 outline-none bg-white"
-                                value={paymentMethod}
-                                onChange={e => setPaymentMethod(e.target.value)}
-                              >
-                                  <option value="CASH">Tiền mặt</option>
-                                  <option value="TRANSFER">Chuyển khoản</option>
-                                  <option value="CARD">Thẻ tín dụng</option>
-                              </select>
-                          </div>
-                          <button 
-                            onClick={handlePay}
-                            className="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-lg transition-all active:scale-95 flex justify-center gap-2"
-                          >
-                              <CheckCircle size={20}/> Xác nhận Thu tiền
-                          </button>
-                      </div>
-                  ) : (
-                      <div className="text-center py-6 bg-green-50 rounded-xl border border-green-100 text-green-700">
-                          <CheckCircle size={48} className="mx-auto mb-2"/>
-                          <span className="font-bold text-lg">Đã thanh toán đủ</span>
-                      </div>
-                  )}
-
-                  <button className="w-full py-2 border border-gray-300 rounded-lg text-gray-600 font-medium hover:bg-gray-50 flex justify-center gap-2">
-                      <Printer size={18}/> In hóa đơn
-                  </button>
-              </div>
-          </div>
-      ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-gray-400">
-              <FileText size={64} className="opacity-20 mb-4"/>
-              <p>Nhập mã lượt khám (Encounter ID) để tính tiền</p>
-          </div>
+              <button className={secondary} onClick={() => setPrint(p)}>
+                In biên lai #{p.id}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {canPay && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+            Số tiền thu
+            <input
+              className={field}
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={balance}
+              value={amount}
+              disabled={busy}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </label>
+          <select
+            aria-label="Phương thức"
+            className={field}
+            disabled={busy}
+            value={method}
+            onChange={(e) => {
+              setMethod(e.target.value);
+              setRef('');
+            }}
+          >
+            {Object.entries(methodNames).map(([key, text]) => (
+              <option key={key} value={key}>
+                {text}
+              </option>
+            ))}
+          </select>
+          {method !== 'CASH' && (
+            <input
+              aria-label="Mã giao dịch"
+              placeholder="Mã giao dịch"
+              className={field}
+              maxLength={100}
+              disabled={busy}
+              value={ref}
+              onChange={(e) => setRef(e.target.value)}
+            />
+          )}
+          <button className={primary} disabled={busy} onClick={pay}>
+            Xác nhận Thu tiền
+          </button>
+        </div>
+      )}
+      {b.status === 'DRAFT' && !b.payments.length && (
+        <button
+          className="text-sm text-red-700 underline"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm('Hủy hóa đơn nháp #' + b.id + '? Bạn có thể lập lại sau khi kiểm tra.'))
+              void mutate(async () => {
+                await api.deleteInvoice(b.id);
+                return undefined;
+              }, 'Đã hủy hóa đơn nháp.');
+          }}
+        >
+          Hủy hóa đơn nháp
+        </button>
+      )}
+      {print && (
+        <Receipt
+          invoice={b}
+          payment={print === 'invoice' ? undefined : print}
+          close={() => setPrint(undefined)}
+        />
       )}
     </div>
   );
-};
-
-export default CashierPage;
+}

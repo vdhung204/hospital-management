@@ -19,6 +19,7 @@ export interface Payment {
   amount: number;
   method: string; // CASH, QR...
   paidAt: string;
+  refNumber?: string | null;
 }
 
 export interface InvoiceDetail {
@@ -49,5 +50,28 @@ export interface InvoiceDetail {
 export interface PaymentRequest {
   amount: number;
   method: string; // "CASH", "TRANSFER", "CARD"
-  refNumber?: string; // Mã giao dịch ngân hàng
+  refNumber: string; // Mã duy nhất của mỗi lần thu
+}
+export type VisitStatus = InvoiceDetail['status'] | 'NOT_INVOICED' | 'INCOMPLETE' | 'REVIEW';
+export interface BillingVisit {
+  encounterId: number;
+  patientId: number;
+  patientCode: string;
+  patientName: string;
+  dateOfBirth: string | null;
+  phone: string | null;
+  departmentName: string | null;
+  doctorName: string | null;
+  visitDate: string;
+  paymentStatus: VisitStatus;
+  netAmount: number;
+  paid: number;
+  missingLines: number;
+}
+export interface BillingFilter {
+  keyword?: string;
+  date?: string;
+  paymentStatus?: string;
+  encounterId?: number;
+  page: number;
 }

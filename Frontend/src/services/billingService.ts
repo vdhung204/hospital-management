@@ -1,7 +1,13 @@
 import axiosClient from '../api/axiosClient';
-import type { InvoiceDetail, PaymentRequest } from '@/types/Billing';
+import type { BillingVisit, BillingFilter, InvoiceDetail, PaymentRequest } from '@/types/Billing';
 
 export const billingService = {
+  search: async (params: BillingFilter, signal?: AbortSignal) => {
+    const res = await axiosClient.get<{items: BillingVisit[]; hasNext: boolean}>('/billing/encounters',
+      { params: { ...params, size: 10 }, signal });
+    return res.data;
+  },
+
   // 1. Tạo hóa đơn tự động cho ca khám (Gồm tất cả dịch vụ chưa thanh toán)
   createAutoInvoice: async (encounterId: number, isInsurance: boolean) => {
     // Gọi API: POST /api/encounters/{id}/invoices/auto
